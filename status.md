@@ -14,6 +14,8 @@ Branch `ui/audit-fixes` (local, not pushed). The 25 items of the MintoBill UI au
 Checks: eslint 0 errors; unit 32/32; both vite builds; screenshots (mocked API, 1366 light/dark, 390 phone) of Sales, Purchases, Customers, Customer dues, GST, Invoices, Stock, Dashboard, Settings. Checkout not screenshotted (needs a fuller mock). e2e `s1-forms` SKU check updated for the new Product cell (not run: dev stack down).
 Not changed: the duplicate "Chintu" products and the "Walk-in Customer" name are shop data.
 
+Production (2026-11-26): merged to `main` (rebased on the landing SEO commits) and released as **`v1.3.0`** (`ea77600`, server id `20261126093818-ea77600`), now **live**; `v1.2.1` is the rollback target. Built off the server (Go 1.27.4 in Docker, SPAs with Node) because neither Windows nor WSL has Go; installed by the owner with `install-release.sh` over scp/ssh from WSL (same steps as `deploy.sh`; it picks bilmitra or mintobill names from /var/www). Tag and GitHub Release published; checked live asset hashes match the build. `gh` is not installed on this machine (Releases are made on github.com).
+
 # Teal & Cream redesign (2026-11-24)
 
 Branch `ui/teal-theme` (local, not pushed). Shop app and platform console restyled to the moodboards in the repo root (deep teal #123B45, teal #20B6A4, ivory #F4F2E9, amber #F2B544, Manrope; light and dark).
