@@ -24,7 +24,6 @@ export default function Industries() {
   return (
     <>
       <PageHero
-        eyebrow="Industries"
         title="One POS for every kind of shop"
         lead="Grocery, clothing, pharmacy, electronics and more. Pick your shop type to see how MintoBill handles the work at your counter."
       />

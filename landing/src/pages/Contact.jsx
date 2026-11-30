@@ -25,7 +25,7 @@ export default function Contact() {
 
   return (
     <>
-      <PageHero eyebrow="Contact" title="Talk to the MintoBill team" lead="Book a free demo, give us a call, or find the login page for your shop." />
+      <PageHero title="Talk to the MintoBill team" lead="Book a free demo, give us a call, or find the login page for your shop." />
 
       <Container as="section" aria-label="Ways to reach us" className="pt-16 pb-6">
         <ul className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-4">

@@ -130,7 +130,6 @@ export default function Pricing() {
   return (
     <>
       <PageHero
-        eyebrow="Pricing"
         title="Simple plans, with 14 days free"
         lead="Every plan has GST bills, stock and reports. Pick one when your trial ends."
       />

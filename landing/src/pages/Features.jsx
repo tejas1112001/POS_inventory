@@ -9,7 +9,6 @@ export default function Features() {
   return (
     <>
       <PageHero
-        eyebrow="Features"
         title="Everything you need to run the billing counter"
         lead="Click through the screens below. Each one works the way it does in MintoBill."
       />
