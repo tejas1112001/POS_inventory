@@ -1,3 +1,8 @@
+# Landing pricing (2026-11-30)
+
+Production: released as **`v1.3.1`** (`8669034`, server id `20261130110853-8669034`), now **live**; `v1.3.0` is the rollback target. Pricing page shows the owner's plans: Free Trial ₹0 (14 days, all features), Shop Pro ₹499/month or ₹3,999/year (1 owner + 1 staff), Growth ₹799/month or ₹5,999/year (1 owner + up to 5 staff), Custom (Contact us). No database changes. Built off the server the same way as v1.3.0 and installed by the owner with `install-release.sh`; tag `v1.3.1` pushed.
+Not changed: the billing plans in the platform console (`platform.plans`) are separate data and still need the same prices set there if shops are to be charged them.
+
 # UI audit fixes (2026-11-26)
 
 Branch `ui/audit-fixes` (local, not pushed). The 25 items of the MintoBill UI audit (test-clothing, light and dark).

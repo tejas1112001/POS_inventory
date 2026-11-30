@@ -48,13 +48,28 @@ folder and restarting `bilmitra` (the VPS keeps the five newest folders).
 
 | Tag | Date | Commit | Server id | Status |
 |---|---|---|---|---|
-| `v1.3.0` | 2026-11-26 | `ea77600` | `20261126093818-ea77600` | **Live** |
-| `v1.2.1` | 2026-11-24 | `ad12ab6` | `20261124112651-ad12ab6` | Replaced (rollback target) |
+| `v1.3.1` | 2026-11-30 | `8669034` | `20261130110853-8669034` | **Live** |
+| `v1.3.0` | 2026-11-26 | `ea77600` | `20261126093818-ea77600` | Replaced (rollback target) |
+| `v1.2.1` | 2026-11-24 | `ad12ab6` | `20261124112651-ad12ab6` | Replaced |
 | `v1.2.0` | 2026-11-24 | `2c74dc8` | `20261124100645-2c74dc8` | Replaced |
 | `v1.1.0` | 2026-11-24 | `28cb2c1` | `20261124032824-28cb2c1` | Replaced |
 | `v1.0.0` | 2026-11-22 | `08024c4` | `20261122-08024c4-landing` | Replaced |
 
-## v1.3.0 (live)
+## v1.3.1 (live)
+
+Landing site pricing. No database changes.
+Built off the server (Go in Docker) and installed with `install-release.sh`.
+
+- Pricing page shows the real plans: Free Trial (₹0, 14 days, all
+  features), Shop Pro (₹499 a month or ₹3,999 a year, 1 owner + 1 staff),
+  Growth (₹799 a month or ₹5,999 a year, 1 owner + up to 5 staff) and
+  Custom (Contact us).
+- The yearly switch shows the real price per period and "save up to 37%",
+  worked out from the prices.
+- Compare table has a column for each of the four plans, with price, access
+  and priority support rows.
+
+## v1.3.0
 
 UI audit fixes, SEO landing pages and a checkout fix. No database changes.
 Built off the server (Go in Docker) and installed with `install-release.sh`
