@@ -188,23 +188,31 @@ export const versus = [
 
 /* ------------------------------------------------------------- pricing */
 
+// Prices in rupees. `monthly: null` means the price is set by talking to us.
+// `trial` plans show "for 14 days" instead of a billing period.
 export const plans = [
-  { name: 'Starter', forWho: 'For one small shop', items: ['[N] staff logins', '[N] products', 'Email support'] },
-  { name: 'Growth', forWho: 'For a busy shop', items: ['[N] staff logins', '[N] products', 'Priority support'], featured: true },
-  { name: 'Business', forWho: 'For larger shops', items: ['[N] staff logins', 'Unlimited products', 'Help with setup'] },
+  { name: 'Free Trial', forWho: 'Try everything for 14 days', monthly: 0, yearly: 0, trial: true, items: ['All features for 14 days', 'No card needed', 'We set up your shop'], cta: 'Start free trial' },
+  { name: 'Shop Pro', forWho: 'For one small shop', monthly: 499, yearly: 3999, items: ['1 owner + 1 staff login', 'All features', 'Priority support'], cta: 'Start 14-day free trial' },
+  { name: 'Growth', forWho: 'For a busy shop', monthly: 799, yearly: 5999, items: ['1 owner + up to 5 staff logins', 'All features', 'Priority support'], cta: 'Start 14-day free trial', featured: true },
+  { name: 'Custom', forWho: 'More staff, more stores or special needs', monthly: null, yearly: null, items: ['Staff logins you need', 'All features', 'Priority support and setup help'], cta: 'Contact us', to: '/contact' },
 ];
 
-export const yearlySaving = '[X]%';
+// Best yearly saving across the paid plans, e.g. "37%".
+const savings = plans
+  .filter((p) => p.monthly > 0 && p.yearly > 0)
+  .map((p) => Math.round((1 - p.yearly / (p.monthly * 12)) * 100));
+export const yearlySaving = `up to ${Math.max(...savings)}%`;
 
 export const compareRows = [
-  { f: 'Staff logins', v: ['[N]', '[N]', '[N]'] },
-  { f: 'Products', v: ['[N]', '[N]', 'Unlimited'] },
-  { f: 'GST bills and receipts', v: [true, true, true] },
-  { f: 'Stock, purchases and returns', v: [true, true, true] },
-  { f: 'Customer credit and dues', v: [true, true, true] },
-  { f: 'Reports and Excel export', v: [true, true, true] },
-  { f: 'Online catalogue', v: [true, true, true] },
-  { f: 'Support', v: ['Email', 'Priority', 'Setup help'] },
+  { f: 'Price per month', v: ['₹0', '₹499', '₹799', 'Contact us'] },
+  { f: 'Price per year', v: ['₹0', '₹3,999', '₹5,999', 'Contact us'] },
+  { f: 'Access', v: ['14 days, all features', '1 owner + 1 staff', '1 owner + up to 5 staff', 'As many as you need'] },
+  { f: 'GST bills and receipts', v: [true, true, true, true] },
+  { f: 'Stock, purchases and returns', v: [true, true, true, true] },
+  { f: 'Customer credit and dues', v: [true, true, true, true] },
+  { f: 'Reports and Excel export', v: [true, true, true, true] },
+  { f: 'Online catalogue', v: [true, true, true, true] },
+  { f: 'Priority support', v: [false, true, true, true] },
 ];
 
 export const faqs = [

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BadgeCheck, CalendarRange, Check, ChevronDown, Clock, Minus, Rocket } from 'lucide-react';
 import { compareRows, faqs, plans, yearlySaving } from '@/content/site';
 import { cn } from '@/lib/cn';
+import { money0 } from '@/lib/format';
 import { usePageMeta } from '@/lib/usePageMeta';
 import { PageHero } from '@/components/layout/PageHero';
 import { Button } from '@/components/ui/Button';
@@ -18,12 +19,15 @@ const timeline = [
 
 const h2 = 'text-[28px] font-extrabold tracking-[-0.03em] text-ink sm:text-[32px]';
 
-function PlanCard({ plan, period }) {
+function PlanCard({ plan, yearly }) {
   const f = plan.featured;
+  const custom = plan.monthly == null;
+  const price = custom ? 'Custom' : money0(yearly ? plan.yearly : plan.monthly);
+  const period = custom ? '' : plan.trial ? 'for 14 days' : yearly ? '/ year' : '/ month';
   return (
     <article
       className={cn(
-        'flex flex-[1_1_300px] flex-col gap-4 rounded-3xl border p-8',
+        'flex flex-[1_1_260px] flex-col gap-4 rounded-3xl border p-8',
         f ? 'bg-night surface-glow border-brand shadow-[0_24px_60px_rgba(23,128,122,.25)]' : 'card-lift border-line bg-white',
       )}
     >
@@ -33,12 +37,12 @@ function PlanCard({ plan, period }) {
       </div>
       <p className={cn('text-[15px]', f ? 'text-slate-300' : 'text-body')}>{plan.forWho}</p>
       <p className="flex items-baseline gap-1.5">
-        <span className={cn('text-[42px] font-extrabold tracking-[-0.03em]', f ? 'text-white' : 'text-ink')}>₹[PRICE]</span>
-        <span className={cn('text-[15px]', f ? 'text-slate-300' : 'text-body')}>{period}</span>
+        <span className={cn('text-[42px] font-extrabold tracking-[-0.03em]', f ? 'text-white' : 'text-ink')}>{price}</span>
+        {period && <span className={cn('text-[15px]', f ? 'text-slate-300' : 'text-body')}>{period}</span>}
       </p>
       <CheckList items={plan.items} tone={f ? 'darkBrand' : 'light'} className="gap-2.5" />
-      <Button to="/contact#demo" variant={f ? 'primary' : 'outline'} size="lg" className="mt-auto min-h-12 text-[15px] font-bold">
-        Start 14-day free trial
+      <Button to={plan.to || '/contact#demo'} variant={f ? 'primary' : 'outline'} size="lg" className="mt-auto min-h-12 text-[15px] font-bold">
+        {plan.cta}
       </Button>
     </article>
   );
@@ -49,7 +53,7 @@ function CompareTable() {
     <Container as="section" aria-labelledby="compare-title" className="py-10">
       <h2 id="compare-title" className={cn(h2, 'mb-5')}>Compare plans</h2>
       <div tabIndex={0} role="region" aria-label="Compare plans table" className="overflow-x-auto rounded-[20px] border border-line">
-        <table className="w-full min-w-[640px] border-collapse text-[15px]">
+        <table className="w-full min-w-[760px] border-collapse text-[15px]">
           <thead>
             <tr className="bg-surface text-left">
               <th scope="col" className="px-5 py-4 text-ink">Feature</th>
@@ -148,7 +152,7 @@ export default function Pricing() {
         </div>
         <div className="mt-9 flex flex-wrap items-stretch gap-5">
           {plans.map((p) => (
-            <PlanCard key={p.name} plan={p} period={yearly ? '/ year' : '/ month'} />
+            <PlanCard key={p.name} plan={p} yearly={yearly} />
           ))}
         </div>
       </Container>
