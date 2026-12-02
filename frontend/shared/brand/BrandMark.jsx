@@ -1,6 +1,6 @@
 import markSrc from './mintobill-mark.png';
 
-// BrandMark: the MintoBill icon (paper + tick) on its dark teal tile, from the
+// BrandMark: the MintoBill icon (paper + tick in teal) on its dark tile, from the
 // owner's logo (Dec 2026). A plain <img>, so it is safe under the console's
 // strict CSP. Decorative: the brand name is always next to it.
 export default function BrandMark({ size = 32, className }) {
@@ -19,7 +19,7 @@ export default function BrandMark({ size = 32, className }) {
   );
 }
 
-// Wordmark: "MintoBill" with the second half in the logo green.
+// Wordmark: "MintoBill" with the second half in the logo teal.
 export function Wordmark({ className, accentClassName }) {
   return (
     <span className={className}>

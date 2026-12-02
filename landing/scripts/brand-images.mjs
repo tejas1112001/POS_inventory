@@ -5,11 +5,11 @@
 //
 //   node landing/scripts/brand-images.mjs
 //
-// og-mintobill-v2.png       1200x630  social preview (WhatsApp, LinkedIn, X)
+// og-mintobill-v3.png       1200x630  social preview (WhatsApp, LinkedIn, X)
 //
 // The logo, favicon, home-screen icon and search-engine logo
-// (mintobill-logo-v2.png, favicon-v2.png, apple-touch-icon-v2.png,
-// mintobill-logo-512-v2.png) are made from the owner's logo files, not here.
+// (mintobill-logo-v3.png, favicon-v3.png, apple-touch-icon-v3.png,
+// mintobill-logo-512-v3.png) are made from the owner's logo files, not here.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -26,7 +26,7 @@ const out = path.resolve(here, '../public/assets');
 const font = fs.readFileSync(require.resolve('@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2')).toString('base64');
 
 // The MintoBill logo (icon + name, white "Minto"), as in the site header.
-const logo = fs.readFileSync(path.join(out, 'mintobill-logo-v2.png')).toString('base64');
+const logo = fs.readFileSync(path.join(out, 'mintobill-logo-v3.png')).toString('base64');
 
 const base = `
 <style>
@@ -86,5 +86,5 @@ const shoot = async (html, w, h, file) => {
   console.log('wrote', path.join('public/assets', file));
 };
 fs.mkdirSync(out, { recursive: true });
-await shoot(og, 1200, 630, 'og-mintobill-v2.png');
+await shoot(og, 1200, 630, 'og-mintobill-v3.png');
 await browser?.close();

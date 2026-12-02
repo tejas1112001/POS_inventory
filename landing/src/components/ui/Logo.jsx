@@ -2,9 +2,9 @@ import { Link } from 'react-router-dom';
 import { cn } from '@/lib/cn';
 
 // The MintoBill logo (icon + name). White "Minto" text, so it is only for the
-// dark header and footer. Source: public/logo.png, cleaned and resized.
-const LOGO_SRC = '/assets/mintobill-logo-v2.png';
-const LOGO_W = 548;
+// dark header and footer. Source: the owner's logo.png, cleaned and resized.
+const LOGO_SRC = '/assets/mintobill-logo-v3.png';
+const LOGO_W = 574;
 const LOGO_H = 120;
 
 export function LogoImage({ className = 'h-9' }) {
