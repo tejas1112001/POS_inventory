@@ -352,3 +352,28 @@ func TestExportConfig(t *testing.T) {
 		require.NotContains(t, err.Error(), id.String(), name)
 	}
 }
+
+func TestNtfySettings(t *testing.T) {
+	c, err := LoadFrom(validVars(t))
+	require.NoError(t, err)
+	require.Equal(t, "https://ntfy.sh", c.NtfyURL, "public ntfy.sh by default")
+	require.Empty(t, c.NtfyTopic)
+
+	for name, kv := range map[string][2]string{
+		"topic slash":  {"NTFY_TOPIC", "a/b"},
+		"topic long":   {"NTFY_TOPIC", strings.Repeat("a", 65)},
+		"url scheme":   {"NTFY_URL", "ftp://ntfy.example"},
+		"url no host":  {"NTFY_URL", "https://"},
+		"url userinfo": {"NTFY_URL", "https://u:p@ntfy.example"},
+	} {
+		v := validVars(t)
+		v[kv[0]] = kv[1]
+		_, err := LoadFrom(v)
+		require.ErrorContains(t, err, kv[0], name)
+	}
+	v := validVars(t)
+	v["NTFY_URL"], v["NTFY_TOPIC"] = "http://ntfy.local:8080", "mintobill-x_1"
+	c, err = LoadFrom(v)
+	require.NoError(t, err, "http is fine in development")
+	require.Equal(t, "mintobill-x_1", c.NtfyTopic)
+}

@@ -69,9 +69,11 @@ type Deps struct {
 	PublicPort   string // dev proxy port (empty in production)
 	BaseDomain   string
 	PlatformName string
-	// ContactEmail receives contact and demo requests. Empty: requests are
-	// stored only.
-	ContactEmail string
+	// NtfyURL and NtfyTopic: contact and demo requests are sent to this
+	// ntfy server and topic and stored nowhere. Without a topic the form
+	// answers "please try again".
+	NtfyURL   string
+	NtfyTopic string
 	// FormKey signs the form time stamps (see FormKey).
 	FormKey []byte
 	// MailQueued runs after a platform email row commits, so it goes out
@@ -99,13 +101,14 @@ func FormKey(master []byte) []byte {
 
 // Site is the landing website.
 type Site struct {
-	d       Deps
-	origin  string // canonical origin, e.g. https://example.com
-	pages   map[string]*template.Template
-	cssPath string
-	css     []byte
-	favicon []byte
-	store   store
+	d        Deps
+	origin   string // canonical origin, e.g. https://example.com
+	pages    map[string]*template.Template
+	cssPath  string
+	css      []byte
+	favicon  []byte
+	store    store
+	notifier notifier
 
 	findIP, findEmail, contactIP, contactAll, loginIP *httprate.RateLimiter
 }
@@ -151,6 +154,9 @@ func New(d Deps) (*Site, error) {
 
 	if d.Sessions != nil {
 		s.store = dbStore{d.Sessions}
+	}
+	if d.NtfyTopic != "" {
+		s.notifier = newNtfy(d.NtfyURL, d.NtfyTopic, d.PlatformName)
 	}
 
 	quiet := httprate.WithResponseHeaders(httprate.ResponseHeaders{})

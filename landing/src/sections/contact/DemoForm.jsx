@@ -1,29 +1,45 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { CircleAlert, CircleCheck, Send } from 'lucide-react';
+import { ChevronDown, CircleAlert, CircleCheck, LoaderCircle, Send } from 'lucide-react';
 import { bizTypes } from '@/content/site';
+import { countries, defaultCountry } from '@/content/countries';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/Button';
 
-const empty = { name: '', shop: '', phone: '', email: '', city: '', biz: bizTypes[0] };
+const OTHER = 'Other';
+const empty = { name: '', shop: '', country: defaultCountry.iso, phone: '', email: '', city: '', biz: bizTypes[0], bizOther: '' };
+const byIso = Object.fromEntries(countries.map((c) => [c.iso, c]));
+const countryOf = (iso) => byIso[iso] ?? defaultCountry;
 
-// Indian mobile: 10 digits starting 6-9, optional +91 / 0 prefix.
-const normalisePhone = (v) => v.replace(/[\s-]/g, '').replace(/^(\+?91|0)(?=\d{10}$)/, '');
+// The number without spaces or dashes. For India a +91 / 91 / 0 in front
+// of the 10 digits is dropped.
+const nationalNumber = (v, iso) => {
+  const n = v.replace(/[\s\-().]/g, '');
+  return iso === 'IN' ? n.replace(/^(\+?91|0)(?=\d{10}$)/, '') : n.replace(/^\+/, '');
+};
+
+// Each validator gets the field's value and the whole form.
 const validators = {
   name: (v) => (v.trim() ? '' : 'Enter your name.'),
-  phone: (v) => {
+  phone: (v, all) => {
     if (!v.trim()) return 'Enter your mobile number.';
-    return /^[6-9]\d{9}$/.test(normalisePhone(v)) ? '' : 'Enter a 10-digit mobile number, like 98xxxxxxxx.';
+    const n = nationalNumber(v, all.country);
+    if (all.country === 'IN') return /^[6-9]\d{9}$/.test(n) ? '' : 'Enter a 10-digit mobile number, like 98xxxxxxxx.';
+    const max = 15 - countryOf(all.country).dial.length;
+    return /^\d+$/.test(n) && n.length >= 4 && n.length <= max ? '' : 'Enter the phone number without the country code.';
   },
   email: (v) => {
     if (!v.trim()) return 'Enter your email address.';
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? '' : 'Enter an email address, like name@example.com.';
   },
+  bizOther: (v, all) => (all.biz !== OTHER || v.trim() ? '' : 'Tell us what you sell.'),
 };
 
 // The form posts to the Go handler POST /contact (backend/internal/landing),
 // which needs a signed time stamp from GET /contact/token, the same origin
 // and an empty "website" field (spam trap). A form sent less than 2 s after
 // its token was issued is dropped as a bot, so a late token waits first.
+// The server sends the request on to ntfy and answers ok only once ntfy has
+// it; nothing is stored.
 const MIN_TOKEN_AGE_MS = 2100;
 // Server field names → this form's fields.
 const serverField = { name: 'name', email: 'email', phone: 'phone', business: 'shop', message: 'city' };
@@ -37,13 +53,13 @@ async function fetchToken() {
 
 const inputCls = (bad) =>
   cn(
-    'h-12 w-full rounded-[10px] border bg-white px-3.5 text-[15px] text-ink placeholder:text-slate-400',
+    'h-12 w-full rounded-[10px] border bg-white px-3.5 text-base text-ink placeholder:text-slate-400 sm:text-[15px]',
     bad ? 'border-red-600' : 'border-slate-300',
   );
 
-function Field({ id, label, error, hint, children }) {
+function Field({ id, label, error, hint, className, children }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className={cn('flex flex-col gap-1.5', className)}>
       <label htmlFor={id} className="text-sm font-semibold text-ink">
         {label}
         {hint && <span className="ml-1 font-normal text-muted">{hint}</span>}
@@ -59,6 +75,40 @@ function Field({ id, label, error, hint, children }) {
   );
 }
 
+/**
+ * Country code picker: a native <select> (keyboard, screen reader and
+ * mobile friendly) laid invisibly over a compact "flag +code" face.
+ */
+function CountrySelect({ value, onChange, bad }) {
+  const c = countryOf(value);
+  return (
+    <div
+      className={cn(
+        'relative flex h-12 shrink-0 items-center gap-1.5 rounded-[10px] border bg-white pr-2.5 pl-3 text-base text-ink sm:text-[15px]',
+        'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-blue-500',
+        bad ? 'border-red-600' : 'border-slate-300',
+      )}
+    >
+      <span aria-hidden="true" className="text-xl leading-none">{c.flag}</span>
+      <span aria-hidden="true" className="font-semibold tabular-nums">+{c.dial}</span>
+      <ChevronDown className="size-4 text-slate-500" aria-hidden="true" />
+      <select
+        aria-label={`Country code, ${c.name} +${c.dial}`}
+        autoComplete="country"
+        value={c.iso}
+        onChange={onChange}
+        className="absolute inset-0 size-full cursor-pointer appearance-none opacity-0"
+      >
+        {countries.map((o) => (
+          <option key={o.iso} value={o.iso}>
+            {o.flag} {o.name} (+{o.dial})
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 export function DemoForm() {
   const uid = useId();
   const [v, setV] = useState(empty);
@@ -69,6 +119,7 @@ export function DemoForm() {
   const [token, setToken] = useState(null);
   const summaryRef = useRef(null);
   const trapRef = useRef(null);
+  const sentRef = useRef(null);
 
   useEffect(() => {
     let live = true;
@@ -80,17 +131,27 @@ export function DemoForm() {
     };
   }, []);
 
-  const set = (k) => (e) => {
-    setV((s) => ({ ...s, [k]: e.target.value }));
-    // Clear an error as soon as the field becomes valid.
-    if (errors[k] && validators[k] && !validators[k](e.target.value)) setErrors((er) => ({ ...er, [k]: '' }));
+  useEffect(() => {
+    if (sent) sentRef.current?.focus();
+  }, [sent]);
+
+  const update = (k, value) => {
+    const next = { ...v, [k]: value };
+    setV(next);
+    // Clear an error as soon as its field becomes valid.
+    setErrors((er) => {
+      const fix = {};
+      for (const f of Object.keys(validators)) if (er[f] && !validators[f](next[f], next)) fix[f] = '';
+      return Object.keys(fix).length ? { ...er, ...fix } : er;
+    });
   };
-  const blur = (k) => () => validators[k] && setErrors((er) => ({ ...er, [k]: validators[k](v[k]) }));
+  const set = (k) => (e) => update(k, e.target.value);
+  const blur = (k) => () => validators[k] && setErrors((er) => ({ ...er, [k]: validators[k](v[k], v) }));
 
   const submit = async (e) => {
     e.preventDefault();
     if (sending) return;
-    const next = Object.fromEntries(Object.entries(validators).map(([k, fn]) => [k, fn(v[k])]));
+    const next = Object.fromEntries(Object.entries(validators).map(([k, fn]) => [k, fn(v[k], v)]));
     setErrors(next);
     if (Object.values(next).some(Boolean)) {
       requestAnimationFrame(() => summaryRef.current?.focus());
@@ -108,14 +169,15 @@ export function DemoForm() {
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
 
       const city = v.city.trim();
+      const sells = v.biz === OTHER ? `${OTHER}: ${v.bizOther.trim()}` : v.biz;
       const body = new URLSearchParams({
         ft: t.token,
         topic: 'demo',
         name: v.name.trim(),
         email: v.email.trim(),
         business: v.shop.trim(),
-        phone: normalisePhone(v.phone),
-        message: [city && `City: ${city}`, `Sells: ${v.biz}`].filter(Boolean).join('\n'),
+        phone: `+${countryOf(v.country).dial} ${nationalNumber(v.phone, v.country)}`,
+        message: [city && `City: ${city}`, `Sells: ${sells}`].filter(Boolean).join('\n'),
         website: trapRef.current?.value ?? '',
       });
       const res = await fetch('/contact', {
@@ -125,12 +187,12 @@ export function DemoForm() {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
-        setSent({ name: v.name.trim(), biz: v.biz.toLowerCase() });
+        setSent({ name: v.name.trim() });
         return;
       }
       if (res.status === 422 && data.error === 'expired') {
         setToken(await fetchToken().catch(() => null));
-        setFormError('This page was open for a long time. Please press "Request my demo" again.');
+        setFormError('This page was open for a long time. Please press "Book My Free Demo" again.');
         return;
       }
       if (res.status === 422 && data.errors) {
@@ -142,7 +204,7 @@ export function DemoForm() {
         setFormError('Too many requests from your connection. Please wait a few minutes and try again.');
         return;
       }
-      setFormError('We could not send your request just now. Please try again in a few minutes.');
+      setFormError('We could not book your demo just now. Please try again in a few minutes, or call us.');
     } catch {
       setFormError('We could not send your request. Check your internet connection and try again.');
     } finally {
@@ -152,12 +214,12 @@ export function DemoForm() {
 
   if (sent) {
     return (
-      <div role="status" className="rounded-2xl border border-emerald-200 bg-ok-soft p-6 text-ok-strong">
+      <div ref={sentRef} tabIndex={-1} role="status" className="rounded-2xl border border-emerald-200 bg-ok-soft p-6 text-ok-strong outline-none">
         <p className="flex items-center gap-2 text-lg font-bold">
-          <CircleCheck className="size-5" aria-hidden="true" />
-          Thank you, {sent.name}.
+          <CircleCheck className="size-5 shrink-0" aria-hidden="true" />
+          Thank you, {sent.name}. Your demo request is booked.
         </p>
-        <p className="mt-2 mb-4 text-[15px]">We got your request for a {sent.biz} shop. We will call you soon.</p>
+        <p className="mt-2 mb-4 text-[15px]">We will call you soon to fix a time that suits you.</p>
         <Button
           variant="outline"
           className="border-emerald-300 text-ok-strong"
@@ -172,8 +234,16 @@ export function DemoForm() {
     );
   }
 
-  const ids = { name: `${uid}-name`, shop: `${uid}-shop`, phone: `${uid}-phone`, email: `${uid}-email`, city: `${uid}-city` };
+  const ids = {
+    name: `${uid}-name`,
+    shop: `${uid}-shop`,
+    phone: `${uid}-phone`,
+    email: `${uid}-email`,
+    city: `${uid}-city`,
+    bizOther: `${uid}-biz-other`,
+  };
   const failed = Object.entries(errors).filter(([, m]) => m);
+  const isIndia = v.country === 'IN';
 
   return (
     <form noValidate onSubmit={submit} className="relative" aria-busy={sending}>
@@ -200,7 +270,7 @@ export function DemoForm() {
         </div>
       )}
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-[18px]">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-[18px]">
         <Field id={ids.name} label="Your name" error={errors.name}>
           <input id={ids.name} type="text" autoComplete="name" maxLength={120} value={v.name} onChange={set('name')} onBlur={blur('name')}
             placeholder="Ravi Kumar" aria-invalid={!!errors.name} aria-describedby={errors.name ? `${ids.name}-err` : undefined}
@@ -211,9 +281,14 @@ export function DemoForm() {
             placeholder="Ravi Fashion" className={inputCls(false)} />
         </Field>
         <Field id={ids.phone} label="Mobile number" error={errors.phone}>
-          <input id={ids.phone} type="tel" inputMode="tel" autoComplete="tel-national" value={v.phone} onChange={set('phone')} onBlur={blur('phone')}
-            placeholder="98xxxxxxxx" aria-invalid={!!errors.phone} aria-describedby={errors.phone ? `${ids.phone}-err` : undefined}
-            className={inputCls(errors.phone)} />
+          <div className="flex gap-2">
+            <CountrySelect value={v.country} onChange={set('country')} bad={!!errors.phone} />
+            <input id={ids.phone} type="tel" inputMode="tel" autoComplete="tel-national" maxLength={20} value={v.phone}
+              onChange={set('phone')} onBlur={blur('phone')}
+              placeholder={isIndia ? '98xxxxxxxx' : 'Phone number'} aria-invalid={!!errors.phone}
+              aria-describedby={errors.phone ? `${ids.phone}-err` : undefined}
+              className={cn(inputCls(errors.phone), 'min-w-0 flex-1')} />
+          </div>
         </Field>
         <Field id={ids.email} label="Email" error={errors.email}>
           <input id={ids.email} type="email" inputMode="email" autoComplete="email" maxLength={254} value={v.email} onChange={set('email')} onBlur={blur('email')}
@@ -243,6 +318,14 @@ export function DemoForm() {
             </label>
           ))}
         </div>
+        {v.biz === OTHER && (
+          <Field id={ids.bizOther} label="What type of shop is it?" error={errors.bizOther} className="mt-4 sm:max-w-md">
+            <input id={ids.bizOther} type="text" maxLength={80} value={v.bizOther} onChange={set('bizOther')} onBlur={blur('bizOther')}
+              placeholder="Hardware, stationery, gifts…" aria-invalid={!!errors.bizOther}
+              aria-describedby={errors.bizOther ? `${ids.bizOther}-err` : undefined}
+              className={inputCls(errors.bizOther)} />
+          </Field>
+        )}
       </fieldset>
 
       {formError && (
@@ -252,10 +335,26 @@ export function DemoForm() {
         </p>
       )}
 
-      <Button type="submit" size="lg" disabled={sending} className="mt-[26px] w-full font-bold">
-        <Send className="size-[18px]" aria-hidden="true" />
-        {sending ? 'Sending…' : 'Request my demo'}
+      <p className="mt-[22px] text-sm leading-relaxed text-muted">
+        We use these details only to contact you about your demo. Read our{' '}
+        {/* The privacy page is served by the platform (backend/internal/landing). */}
+        <a href="/privacy" target="_blank" rel="noopener" className="font-semibold text-brand-strong underline underline-offset-2 hover:text-brand">
+          Privacy Policy
+        </a>
+        .
+      </p>
+
+      <Button type="submit" size="lg" disabled={sending} className="mt-[18px] w-full font-bold">
+        {sending ? (
+          <LoaderCircle className="size-[18px] animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        ) : (
+          <Send className="size-[18px]" aria-hidden="true" />
+        )}
+        {sending ? 'Booking your demo…' : 'Book My Free Demo'}
       </Button>
+      <p aria-live="polite" className="sr-only">
+        {sending ? 'Sending your demo request.' : ''}
+      </p>
     </form>
   );
 }

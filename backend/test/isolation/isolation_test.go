@@ -21,6 +21,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -91,6 +92,44 @@ func TestMain(m *testing.M) {
 
 var storageDir string
 
+// ntfyMsg is one message the fake ntfy server got.
+type ntfyMsg struct {
+	Path, Cache, Body string
+}
+
+// ntfySrv stands in for ntfy: landing contact requests are posted to it.
+var (
+	ntfySrv  *httptest.Server
+	ntfyMu   sync.Mutex
+	ntfyMsgs []ntfyMsg
+)
+
+// ntfyWith returns the message whose body contains sub, or fails.
+func ntfyWith(t *testing.T, sub string) ntfyMsg {
+	t.Helper()
+	ntfyMu.Lock()
+	defer ntfyMu.Unlock()
+	for _, m := range ntfyMsgs {
+		if strings.Contains(m.Body, sub) {
+			return m
+		}
+	}
+	t.Fatalf("no ntfy message with %q", sub)
+	return ntfyMsg{}
+}
+
+func ntfyCount(sub string) int {
+	ntfyMu.Lock()
+	defer ntfyMu.Unlock()
+	n := 0
+	for _, m := range ntfyMsgs {
+		if strings.Contains(m.Body, sub) {
+			n++
+		}
+	}
+	return n
+}
+
 // Tenant exports: posd gets the recipient and the manifest key; the
 // identity (private key) stays with the tests, like posctl restore.
 var exportIdent *age.X25519Identity
@@ -122,6 +161,14 @@ func run(m *testing.M) (int, error) {
 		return 0, err
 	}
 	defer platSrv.Close()
+	ntfySrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		ntfyMu.Lock()
+		ntfyMsgs = append(ntfyMsgs, ntfyMsg{Path: r.URL.Path, Cache: r.Header.Get("Cache"), Body: string(b)})
+		ntfyMu.Unlock()
+		_, _ = w.Write([]byte(`{"id":"x"}`))
+	}))
+	defer ntfySrv.Close()
 	jwtKey = rk()
 	if exportIdent, err = age.GenerateX25519Identity(); err != nil {
 		return 0, err
@@ -135,7 +182,7 @@ func run(m *testing.M) (int, error) {
 		"TRUSTED_PROXY_CIDRS": "127.0.0.1/32", "SHUTDOWN_DRAIN_DELAY": "0s",
 		"STORAGE_FS_ROOT": storageDir, "RAZORPAY_WEBHOOK_SECRET": webhookSecret,
 		"SMTP_HOST": "127.0.0.2", "SMTP_PORT": strconv.Itoa(platSrv.Port), "SMTP_TLS": "none",
-		"CONTACT_EMAIL": "sales@pos.test",
+		"CONTACT_EMAIL": "sales@pos.test", "NTFY_URL": ntfySrv.URL, "NTFY_TOPIC": "iso-topic",
 	})
 	if err != nil {
 		return 0, err

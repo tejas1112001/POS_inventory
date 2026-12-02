@@ -46,19 +46,13 @@ const honeypot = "website"
 const (
 	qQueueFindShop = `INSERT INTO platform.email_outbox (idempotency_key, kind, to_addr, template, template_data)
 		VALUES ($1, 'platform_notice', $2, '` + mailtmpl.FindShopTemplate + `', '{}') ON CONFLICT (idempotency_key) DO NOTHING`
-	qInsertContact = `INSERT INTO platform.contact_requests (topic, name, email, business, phone, message)
-		VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6) RETURNING id`
-	qQueueContact = `INSERT INTO platform.email_outbox (idempotency_key, kind, to_addr, template, template_data)
-		VALUES ($1, 'platform_notice', $2, '` + mailtmpl.ContactRequestTemplate + `', $3) ON CONFLICT (idempotency_key) DO NOTHING`
 )
 
 // store is where the forms write (the database; a fake in unit tests).
 type store interface {
 	// queueFindShop queues one find_shop email row (once per key).
+	// Contact and demo requests are not stored: see notifier.
 	queueFindShop(ctx context.Context, key, email string) error
-	// saveContact stores a contact request and, when notify is set, queues
-	// the notice to that address in the same transaction.
-	saveContact(ctx context.Context, in contactInput, notify string) (int64, error)
 }
 
 type dbStore struct{ sessions *tenancy.Sessions }
@@ -68,25 +62,6 @@ func (d dbStore) queueFindShop(ctx context.Context, key, email string) error {
 		_, err := tx.Exec(ctx, qQueueFindShop, key, email)
 		return err
 	})
-}
-
-func (d dbStore) saveContact(ctx context.Context, in contactInput, notify string) (int64, error) {
-	var id int64
-	err := d.sessions.InPlatformTx(ctx, tenancy.TxOptions{Access: tenancy.ReadWrite}, func(tx tenancy.PlatformTx) error {
-		if err := tx.QueryRow(ctx, qInsertContact, in.topic, in.name, in.email, in.business, in.phone, in.message).Scan(&id); err != nil {
-			return err
-		}
-		if notify == "" {
-			return nil
-		}
-		data, err := json.Marshal(map[string]int64{"request_id": id})
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, qQueueContact, "contact:"+strconv.FormatInt(id, 10), notify, string(data))
-		return err
-	})
-	return id, err
 }
 
 // token is "<unix time>.<mac>": proof that the form came from a page this
@@ -281,7 +256,7 @@ func (s *Site) mailQueued(ctx context.Context) {
 
 // ------------------------------------------------------------- Contact
 
-// Contact form limits (platform.contact_requests).
+// Contact form limits.
 const (
 	maxName     = 120
 	maxBusiness = 120
@@ -322,6 +297,22 @@ func validPhone(p string) bool {
 	return true
 }
 
+// validIndianMobile: a number given with +91 must be a 10-digit Indian
+// mobile number (starting 6-9). Other numbers only need validPhone.
+func validIndianMobile(p string) bool {
+	var d strings.Builder
+	for _, c := range p {
+		if c >= '0' && c <= '9' || c == '+' {
+			d.WriteRune(c)
+		}
+	}
+	n, ok := strings.CutPrefix(d.String(), "+91")
+	if !ok {
+		return true
+	}
+	return len(n) == 10 && n[0] >= '6' && strings.Count(n, "+") == 0
+}
+
 func readContact(vals url.Values) (contactInput, map[string]string) {
 	errs := map[string]string{}
 	var c contactInput
@@ -341,6 +332,8 @@ func readContact(vals url.Values) (contactInput, map[string]string) {
 	}
 	if c.phone, ok = clean(vals.Get("phone")); !ok || utf8.RuneCountInString(c.phone) > maxPhone || !validPhone(c.phone) {
 		errs["phone"] = "Use digits, spaces and + - ( ) only."
+	} else if !validIndianMobile(c.phone) {
+		errs["phone"] = "Enter a 10-digit mobile number, like 98xxxxxxxx."
 	}
 	c.message = strings.TrimSpace(strings.ReplaceAll(vals.Get("message"), "\r\n", "\n"))
 	msgOK := utf8.ValidString(c.message)
@@ -445,9 +438,13 @@ func (s *Site) contactSubmit(w http.ResponseWriter, r *http.Request) {
 		tooMany("landing_contact_total")
 		return
 	}
-	id, err := s.store.saveContact(r.Context(), in, s.d.ContactEmail)
+	n := s.notifier
+	err := errNoNotifier
+	if n != nil {
+		err = n.notify(r.Context(), in)
+	}
 	if err != nil {
-		httpx.LoggerFrom(r.Context()).ErrorContext(r.Context(), "contact request not stored", slog.Any("err", err))
+		httpx.LoggerFrom(r.Context()).ErrorContext(r.Context(), "contact request not delivered", slog.Any("err", err))
 		if js {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable"})
 			return
@@ -455,11 +452,7 @@ func (s *Site) contactSubmit(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusServiceUnavailable, "Please try again", "We could not take your message just now. Please try again in a few minutes.")
 		return
 	}
-	httpx.LoggerFrom(r.Context()).InfoContext(r.Context(), "contact request stored", slog.Int64("contact_request_id", id),
-		slog.String("topic", in.topic), slog.Bool("notified", s.d.ContactEmail != ""))
-	if s.d.ContactEmail != "" {
-		s.mailQueued(r.Context())
-	}
+	httpx.LoggerFrom(r.Context()).InfoContext(r.Context(), "contact request delivered", slog.String("topic", in.topic))
 	sent()
 }
 

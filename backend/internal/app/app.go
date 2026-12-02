@@ -242,7 +242,8 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, opts ...Opti
 	}
 	site, err := landing.New(landing.Deps{
 		Sessions: a.sessions, Network: network, PublicScheme: cfg.PublicScheme, PublicPort: cfg.PublicPort,
-		BaseDomain: cfg.BaseDomain, PlatformName: cfg.PlatformName, ContactEmail: cfg.ContactEmail,
+		BaseDomain: cfg.BaseDomain, PlatformName: cfg.PlatformName,
+		NtfyURL: cfg.NtfyURL, NtfyTopic: cfg.NtfyTopic,
 		FormKey: landing.FormKey(cfg.MasterKeys.Current().Bytes()), Metrics: a.metrics, Log: log, SPA: landingSPA,
 		MailQueued: func(ctx context.Context) {
 			if err := a.worker.EnqueueMail(ctx, nil, true); err != nil {
@@ -254,8 +255,8 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, opts ...Opti
 		a.closePools()
 		return nil, err
 	}
-	if cfg.ContactEmail == "" {
-		log.Warn("CONTACT_EMAIL is not set: landing page contact requests are stored but nobody is emailed")
+	if cfg.NtfyTopic == "" {
+		log.Warn("NTFY_TOPIC is not set: the landing page demo form cannot be sent")
 	}
 	var mountErr error
 	handler := httpx.NewRouter(httpx.RouterDeps{

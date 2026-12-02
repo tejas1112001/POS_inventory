@@ -69,9 +69,7 @@ func TestNULCharactersAreRefusedNot500(t *testing.T) {
 	p := apex(t, "POST", "/contact", url.Values{"ft": {tok}, "topic": {"demo"}, "name": {"Nul\x00Name"},
 		"email": {"nul-landing@iso.test"}, "message": {"hi"}}, "10.250.9.1")
 	require.Equal(t, 422, p.Code, p.Body)
-	var stored int
-	require.NoError(t, admin(t).QueryRow(context.Background(), `SELECT count(*) FROM platform.contact_requests WHERE email = 'nul-landing@iso.test'`).Scan(&stored))
-	require.Zero(t, stored)
+	require.Zero(t, ntfyCount("nul-landing@iso.test"))
 
 	// A CSV import with a NUL in a cell.
 	var storeSlug string

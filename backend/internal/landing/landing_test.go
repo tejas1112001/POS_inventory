@@ -3,6 +3,7 @@ package landing
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -22,11 +24,9 @@ import (
 )
 
 type fakeStore struct {
-	mu       sync.Mutex
-	finds    []string // keys
-	emails   []string
-	contacts []contactInput
-	notify   []string
+	mu     sync.Mutex
+	finds  []string // keys
+	emails []string
 }
 
 func (f *fakeStore) queueFindShop(_ context.Context, key, email string) error {
@@ -36,11 +36,21 @@ func (f *fakeStore) queueFindShop(_ context.Context, key, email string) error {
 	return nil
 }
 
-func (f *fakeStore) saveContact(_ context.Context, in contactInput, notify string) (int64, error) {
+// fakeNotifier records delivered contact requests; fail makes delivery fail.
+type fakeNotifier struct {
+	mu   sync.Mutex
+	sent []contactInput
+	fail bool
+}
+
+func (f *fakeNotifier) notify(_ context.Context, in contactInput) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.contacts, f.notify = append(f.contacts, in), append(f.notify, notify)
-	return int64(len(f.contacts)), nil
+	if f.fail {
+		return errors.New("ntfy down")
+	}
+	f.sent = append(f.sent, in)
+	return nil
 }
 
 type clock struct {
@@ -59,6 +69,7 @@ type harness struct {
 	site    *Site
 	h       http.Handler
 	store   *fakeStore
+	ntfy    *fakeNotifier
 	clock   *clock
 	queued  int
 	queueMu sync.Mutex
@@ -66,10 +77,10 @@ type harness struct {
 
 func newSite(t *testing.T, mutate func(*Deps)) *harness {
 	t.Helper()
-	hs := &harness{store: &fakeStore{}, clock: &clock{t: time.Date(2026, 10, 27, 10, 0, 0, 0, time.UTC)}}
+	hs := &harness{store: &fakeStore{}, ntfy: &fakeNotifier{}, clock: &clock{t: time.Date(2026, 10, 27, 10, 0, 0, 0, time.UTC)}}
 	d := Deps{
 		Network: httpx.Network{BaseDomain: "pos.test"}, PublicScheme: "https", BaseDomain: "pos.test",
-		PlatformName: "Shopline", ContactEmail: "sales@pos.test", FormKey: FormKey([]byte("0123456789abcdef0123456789abcdef")),
+		PlatformName: "Shopline", NtfyTopic: "test-topic", FormKey: FormKey([]byte("0123456789abcdef0123456789abcdef")),
 		Now: hs.clock.now, Metrics: obs.NewMetrics(),
 		MailQueued: func(context.Context) { hs.queueMu.Lock(); hs.queued++; hs.queueMu.Unlock() },
 	}
@@ -79,6 +90,9 @@ func newSite(t *testing.T, mutate func(*Deps)) *harness {
 	s, err := New(d)
 	require.NoError(t, err)
 	s.store = hs.store
+	if s.notifier != nil {
+		s.notifier = hs.ntfy
+	}
 	hs.site = s
 	hs.h = httpx.NewRouter(httpx.RouterDeps{
 		Logger: obs.NewLogger(io.Discard, "error", "json"), Network: d.Network, Health: httpx.NewHealth(time.Second),
@@ -224,12 +238,11 @@ func TestContact(t *testing.T) {
 	rec := hs.post(t, "/contact", ok, origin, "")
 	require.Equal(t, http.StatusSeeOther, rec.Code)
 	require.Equal(t, "/contact/sent", rec.Header().Get("Location"))
-	require.Len(t, hs.store.contacts, 1)
-	c := hs.store.contacts[0]
+	require.Len(t, hs.ntfy.sent, 1)
+	c := hs.ntfy.sent[0]
 	require.Equal(t, contactInput{topic: "demo", name: "Asha Rao", email: "asha@example.test", business: "Rao Stores",
 		phone: "+91 98765-43210", message: "Two stores.\nDemo please."}, c)
-	require.Equal(t, "sales@pos.test", hs.store.notify[0])
-	require.Equal(t, 1, hs.queued)
+	require.Equal(t, 0, hs.queued, "no email: requests go to ntfy only")
 
 	demo := url.Values{"ft": {tok}, "name": {"B"}, "email": {"b@example.test"}}
 	require.Equal(t, http.StatusSeeOther, hs.post(t, "/contact", demo, origin, "198.51.100.20").Code, "a demo request needs no message")
@@ -244,7 +257,16 @@ func TestContact(t *testing.T) {
 	}
 	require.Contains(t, body, `role="alert"`)
 	require.Contains(t, body, `value="question" checked`, "the choice is kept")
-	require.Len(t, hs.store.contacts, 2)
+	require.Len(t, hs.ntfy.sent, 2)
+
+	for i, p := range []string{"+91 12345 67890", "+91 98765 4321", "+919876543210123"} {
+		f := url.Values{"ft": {tok}, "name": {"P"}, "email": {"p@example.test"}, "phone": {p}}
+		require.Equal(t, http.StatusUnprocessableEntity, hs.post(t, "/contact", f, origin, "198.51.100.4"+strconv.Itoa(i)).Code, p)
+	}
+	for i, p := range []string{"+91 6123456789", "+44 20 7946 0958", "9876543210"} {
+		f := url.Values{"ft": {tok}, "name": {"P"}, "email": {"p@example.test"}, "phone": {p}}
+		require.Equal(t, http.StatusSeeOther, hs.post(t, "/contact", f, origin, "198.51.100.5"+strconv.Itoa(i)).Code, p)
+	}
 
 	hostile := url.Values{"ft": {tok}, "name": {"<script>x</script>"}, "email": {"bad"}}
 	rec = hs.post(t, "/contact", hostile, origin, "198.51.100.22")
@@ -270,16 +292,33 @@ func TestContact(t *testing.T) {
 	require.Equal(t, http.StatusUnsupportedMediaType, r2.Code)
 }
 
-func TestContactWithoutInboxAndLimits(t *testing.T) {
-	hs := newSite(t, func(d *Deps) { d.ContactEmail = ""; d.Limits = Limits{ContactPerIP: 1, ContactTotal: 2} })
+func TestContactUndelivered(t *testing.T) {
+	f := func(tok, n string) url.Values {
+		return url.Values{"ft": {tok}, "name": {n}, "email": {n + "@example.test"}}
+	}
+	hs := newSite(t, func(d *Deps) { d.NtfyTopic = "" })
+	tok := hs.token(t, "/contact")
+	hs.clock.add(3 * time.Second)
+	require.Equal(t, http.StatusServiceUnavailable, hs.post(t, "/contact", f(tok, "a"), origin, "198.51.100.60").Code, "no NTFY_TOPIC")
+	require.Empty(t, hs.ntfy.sent)
+
+	hs = spaSite(t)
+	hs.ntfy.fail = true
+	tok = hs.jsonToken(t)
+	hs.clock.add(3 * time.Second)
+	rec, body := hs.postJSON(t, f(tok, "b"), "198.51.100.61")
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code, "success only after delivery")
+	require.Equal(t, "unavailable", body["error"])
+}
+
+func TestContactLimits(t *testing.T) {
+	hs := newSite(t, func(d *Deps) { d.Limits = Limits{ContactPerIP: 1, ContactTotal: 2} })
 	tok := hs.token(t, "/contact")
 	hs.clock.add(3 * time.Second)
 	f := func(n string) url.Values {
 		return url.Values{"ft": {tok}, "name": {n}, "email": {n + "@example.test"}}
 	}
 	require.Equal(t, http.StatusSeeOther, hs.post(t, "/contact", f("a"), origin, "198.51.100.30").Code)
-	require.Equal(t, "", hs.store.notify[0], "stored only")
-	require.Equal(t, 0, hs.queued)
 	require.Equal(t, http.StatusTooManyRequests, hs.post(t, "/contact", f("b"), origin, "198.51.100.30").Code, "per IP")
 	require.Equal(t, http.StatusSeeOther, hs.post(t, "/contact", f("c"), origin, "198.51.100.31").Code)
 	require.Equal(t, http.StatusTooManyRequests, hs.post(t, "/contact", f("d"), origin, "198.51.100.32").Code, "total")
@@ -481,9 +520,9 @@ func TestContactJSON(t *testing.T) {
 	rec, body := hs.postJSON(t, demo, "198.51.100.30")
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, true, body["ok"])
-	require.Len(t, hs.store.contacts, 1)
-	require.Equal(t, "Ravi Fashion", hs.store.contacts[0].business)
-	require.Equal(t, 1, hs.queued, "the notification mail is queued")
+	require.Len(t, hs.ntfy.sent, 1)
+	require.Equal(t, "Ravi Fashion", hs.ntfy.sent[0].business)
+	require.Equal(t, 0, hs.queued, "no email")
 
 	bad := url.Values{"ft": {tok}, "topic": {"demo"}, "name": {""}, "email": {"nope"}}
 	rec, body = hs.postJSON(t, bad, "198.51.100.31")
@@ -497,12 +536,12 @@ func TestContactJSON(t *testing.T) {
 	rec, body = hs.postJSON(t, spam, "198.51.100.32")
 	require.Equal(t, http.StatusOK, rec.Code, "dropped spam looks sent")
 	require.Equal(t, true, body["ok"])
-	require.Len(t, hs.store.contacts, 1, "but nothing is stored")
+	require.Len(t, hs.ntfy.sent, 1, "but nothing is sent")
 
 	fast := hs.jsonToken(t)
 	rec, _ = hs.postJSON(t, url.Values{"ft": {fast}, "name": {"Quick"}, "email": {"q@example.com"}}, "198.51.100.33")
 	require.Equal(t, http.StatusOK, rec.Code)
-	require.Len(t, hs.store.contacts, 1, "a form sent within 2 s of the token is dropped")
+	require.Len(t, hs.ntfy.sent, 1, "a form sent within 2 s of the token is dropped")
 
 	hs.clock.add(25 * time.Hour)
 	rec, body = hs.postJSON(t, demo, "198.51.100.34")

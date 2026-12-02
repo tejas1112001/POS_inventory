@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"net/url"
 	"reflect"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -20,6 +21,9 @@ import (
 	"github.com/tejas1112001/POS_inventory/backend/internal/secrets"
 	"github.com/tejas1112001/POS_inventory/backend/internal/security"
 )
+
+// ntfyTopicRe is ntfy's own topic rule.
+var ntfyTopicRe = regexp.MustCompile(`^[-_A-Za-z0-9]{1,64}$`)
 
 // Environments.
 const (
@@ -97,9 +101,15 @@ type Config struct {
 	MailFromAddress string         `env:"MAIL_FROM_ADDRESS"`
 	// ContactEmail receives the contact and demo requests sent from the
 	// landing page. Without it requests are only stored.
-	ContactEmail     string         `env:"CONTACT_EMAIL"`
-	SMTPDenyCIDRsRaw string         `env:"SMTP_DENY_CIDRS"`
-	SMTPDenyCIDRs    []netip.Prefix `env:"-"`
+	ContactEmail     string `env:"CONTACT_EMAIL"`
+	SMTPDenyCIDRsRaw string `env:"SMTP_DENY_CIDRS"`
+	// NtfyURL and NtfyTopic: the landing page's contact and demo requests
+	// are sent to this ntfy server and topic and stored nowhere. Without
+	// NTFY_TOPIC the form cannot be sent. Keep the topic secret: anyone who
+	// knows it can read the notifications.
+	NtfyURL       string         `env:"NTFY_URL" envDefault:"https://ntfy.sh"`
+	NtfyTopic     string         `env:"NTFY_TOPIC"`
+	SMTPDenyCIDRs []netip.Prefix `env:"-"`
 
 	// Billing (BILLING_DESIGN): none, fake (development and test only) or
 	// razorpay. Default: fake outside production, none in production.
@@ -516,6 +526,13 @@ func (c *Config) validateMail(add func(string, ...any)) {
 		if a, err := mail.ParseAddress(c.ContactEmail); err != nil || a.Address != c.ContactEmail || !strings.Contains(c.ContactEmail, "@") {
 			add("CONTACT_EMAIL must be a bare email address")
 		}
+	}
+	if u, err := url.Parse(c.NtfyURL); err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+		(u.Scheme != "https" && (c.IsProduction() || u.Scheme != "http")) {
+		add("NTFY_URL must be an https:// server address (http:// only outside production)")
+	}
+	if c.NtfyTopic != "" && !ntfyTopicRe.MatchString(c.NtfyTopic) {
+		add("NTFY_TOPIC must be 1-64 letters, digits, - or _")
 	}
 	var err error
 	if c.SMTPDenyCIDRs, err = parseCIDRs(c.SMTPDenyCIDRsRaw); err != nil {

@@ -156,26 +156,19 @@ func TestLandingContactRequest(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, r.Code, r.Body)
 	require.Equal(t, "/contact/sent", r.Header.Get("Location"))
 
-	var topic, name, business, msg string
-	require.NoError(t, admin(t).QueryRow(ctx, `SELECT topic, name, business, message FROM platform.contact_requests
-		WHERE email = 'asha-landing@iso.test'`).Scan(&topic, &name, &business, &msg))
-	require.Equal(t, "demo", topic)
-	require.Equal(t, "Asha <Rao>", name)
-	require.Equal(t, "Rao Stores", business)
-	require.Equal(t, "We run 2 stores.\nCan we see a demo?", msg)
+	// Sent to ntfy only (Cache: no): nothing is stored and no email is sent.
+	m := ntfyWith(t, "asha-landing@iso.test")
+	require.Equal(t, "/iso-topic", m.Path)
+	require.Equal(t, "no", m.Cache)
+	require.Equal(t, "Name: Asha <Rao>\nShop: Rao Stores\nPhone: +91 98765 43210\nEmail: asha-landing@iso.test\n\nWe run 2 stores.\nCan we see a demo?", m.Body)
+	var n int
+	require.NoError(t, admin(t).QueryRow(ctx, `SELECT count(*) FROM platform.contact_requests`).Scan(&n))
+	require.Zero(t, n, "contact requests are not stored")
 
-	m := mailWith(t, platSrv, "sales@pos.test", "Demo request from Asha <Rao> (Rao Stores)")
-	require.Contains(t, m.Header.Get("Reply-To"), "asha-landing@iso.test")
-	require.Contains(t, m.Text, "Can we see a demo?")
-	require.Contains(t, m.HTML, "Asha &lt;Rao&gt;")
-	require.NotContains(t, m.HTML, "<Rao>")
-
-	// A bot that fills in the hidden field gets the same reply; nothing is stored.
+	// A bot that fills in the hidden field gets the same reply; nothing is sent.
 	r = apex(t, "POST", "/contact", url.Values{"ft": {tok}, "name": {"Bot"}, "email": {"bot-landing@iso.test"}, "website": {"x"}}, "10.250.2.2")
 	require.Equal(t, http.StatusSeeOther, r.Code)
-	var n int
-	require.NoError(t, admin(t).QueryRow(ctx, `SELECT count(*) FROM platform.contact_requests WHERE email = 'bot-landing@iso.test'`).Scan(&n))
-	require.Zero(t, n)
+	require.Zero(t, ntfyCount("bot-landing@iso.test"))
 }
 
 func TestLandingHostsAndRobots(t *testing.T) {
