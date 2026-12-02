@@ -10,8 +10,8 @@ export const ORIGIN = `https://${BASE_DOMAIN}`;
 
 // Files in public/assets. Change the file name when the image changes,
 // because /assets/* is cached for a year.
-export const OG_IMAGE = { path: '/assets/og-mintobill-v1.png', width: 1200, height: 630, alt: 'MintoBill: GST billing and stock for Indian shops' };
-export const LOGO = '/assets/mintobill-logo-512.png';
+export const OG_IMAGE = { path: '/assets/og-mintobill-v2.png', width: 1200, height: 630, alt: 'MintoBill: GST billing and stock for Indian shops' };
+export const LOGO = '/assets/mintobill-logo-512-v2.png';
 
 export const pages = {
   '/': {

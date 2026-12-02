@@ -37,7 +37,7 @@
   --side-active: #d9efea;
   --side-active-text: #0f4f4c;
   --topbar-bg: rgb(255 255 255 / 0.85);
-  --brand-accent-text: #17807a;
+  --brand-accent-text: #007f48;
   --tile-amber: #b46f00;
   --shadow-1: 0 1px 2px rgb(18 59 69 / 0.05);
   --shadow-2: 0 4px 14px -4px rgb(18 59 69 / 0.1), 0 1px 3px -1px rgb(18 59 69 / 0.06);
@@ -76,7 +76,7 @@
     --side-active: #17807a;
     --side-active-text: #ffffff;
     --topbar-bg: rgb(10 37 45 / 0.9);
-    --brand-accent-text: #3fc7b3;
+    --brand-accent-text: #01e07f;
     --tile-amber: #f2b544;
     --shadow-1: 0 1px 2px rgb(0 0 0 / 0.25);
     --shadow-2: 0 4px 14px -4px rgb(0 0 0 / 0.35);
@@ -114,7 +114,7 @@
   --side-active: #17807a;
   --side-active-text: #ffffff;
   --topbar-bg: rgb(10 37 45 / 0.9);
-  --brand-accent-text: #3fc7b3;
+  --brand-accent-text: #01e07f;
   --tile-amber: #f2b544;
   --shadow-1: 0 1px 2px rgb(0 0 0 / 0.25);
   --shadow-2: 0 4px 14px -4px rgb(0 0 0 / 0.35);

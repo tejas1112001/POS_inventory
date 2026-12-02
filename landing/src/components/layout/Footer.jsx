@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { BASE_DOMAIN } from '@/lib/config';
 import { Container } from '@/components/ui/Heading';
-import { LogoMark, Wordmark } from '@/components/ui/Logo';
+import { LogoImage } from '@/components/ui/Logo';
 
 const columns = [
   {
@@ -35,10 +35,7 @@ export function Footer() {
     <footer className="bg-night text-slate-400">
       <Container className="flex flex-wrap justify-between gap-10 pt-14 pb-7">
         <div className="max-w-[360px] flex-[1_1_280px]">
-          <div className="flex items-center gap-2.5">
-            <LogoMark size={30} />
-            <Wordmark className="text-[19px]" />
-          </div>
+          <LogoImage className="h-8" />
           <p className="mt-3.5 text-[15px] leading-relaxed">Billing, stock and GST for Indian shops. Made in Pune.</p>
         </div>
 

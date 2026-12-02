@@ -63,7 +63,7 @@ export default function Sidebar({ mobileOpen, setMobileOpen, collapsed: controll
               <div className="flex min-w-0 items-center gap-2.5">
                 <BrandMark size={32} className="shrink-0" />
                 <div className="flex min-w-0 flex-col leading-tight">
-                  <Wordmark className="text-[17px] font-extrabold tracking-tight text-navy" accentClassName="text-[#17807a] dark:text-teal" />
+                  <Wordmark className="text-[17px] font-extrabold tracking-tight text-navy" accentClassName="text-[#007f48] dark:text-[#01e07f]" />
                   <span className="max-w-[150px] truncate text-[11px] font-medium text-sidebar-muted" title={tenant?.name || ''}>
                     {tenant?.name || 'Point of sale'}
                   </span>
