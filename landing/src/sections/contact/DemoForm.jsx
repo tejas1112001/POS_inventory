@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, CircleAlert, CircleCheck, LoaderCircle, Send } from 'lucide-react';
+import { CircleAlert, CircleCheck, LoaderCircle, Send } from 'lucide-react';
 import { bizTypes } from '@/content/site';
 import { countries, defaultCountry } from '@/content/countries';
 import { cn } from '@/lib/cn';
@@ -71,40 +71,6 @@ function Field({ id, label, error, hint, className, children }) {
           {error}
         </p>
       )}
-    </div>
-  );
-}
-
-/**
- * Country code picker: a native <select> (keyboard, screen reader and
- * mobile friendly) laid invisibly over a compact "flag +code" face.
- */
-function CountrySelect({ value, onChange, bad }) {
-  const c = countryOf(value);
-  return (
-    <div
-      className={cn(
-        'relative flex h-12 shrink-0 items-center gap-1.5 rounded-[10px] border bg-white pr-2.5 pl-3 text-base text-ink sm:text-[15px]',
-        'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-blue-500',
-        bad ? 'border-red-600' : 'border-slate-300',
-      )}
-    >
-      <span aria-hidden="true" className="text-xl leading-none">{c.flag}</span>
-      <span aria-hidden="true" className="font-semibold tabular-nums">+{c.dial}</span>
-      <ChevronDown className="size-4 text-slate-500" aria-hidden="true" />
-      <select
-        aria-label={`Country code, ${c.name} +${c.dial}`}
-        autoComplete="country"
-        value={c.iso}
-        onChange={onChange}
-        className="absolute inset-0 size-full cursor-pointer appearance-none opacity-0"
-      >
-        {countries.map((o) => (
-          <option key={o.iso} value={o.iso}>
-            {o.flag} {o.name} (+{o.dial})
-          </option>
-        ))}
-      </select>
     </div>
   );
 }
@@ -243,7 +209,6 @@ export function DemoForm() {
     bizOther: `${uid}-biz-other`,
   };
   const failed = Object.entries(errors).filter(([, m]) => m);
-  const isIndia = v.country === 'IN';
 
   return (
     <form noValidate onSubmit={submit} className="relative" aria-busy={sending}>
@@ -281,13 +246,21 @@ export function DemoForm() {
             placeholder="Ravi Fashion" className={inputCls(false)} />
         </Field>
         <Field id={ids.phone} label="Mobile number" error={errors.phone}>
-          <div className="flex gap-2">
-            <CountrySelect value={v.country} onChange={set('country')} bad={!!errors.phone} />
+          {/* One box: a fixed +91 prefix, then the number. */}
+          <div
+            className={cn(
+              inputCls(errors.phone),
+              'flex items-center gap-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[#20b6a4]',
+            )}
+          >
+            <span aria-hidden="true" className="shrink-0 border-r border-slate-300 pr-2.5 font-semibold text-ink tabular-nums">
+              +{defaultCountry.dial}
+            </span>
             <input id={ids.phone} type="tel" inputMode="tel" autoComplete="tel-national" maxLength={20} value={v.phone}
               onChange={set('phone')} onBlur={blur('phone')}
-              placeholder={isIndia ? '98xxxxxxxx' : 'Phone number'} aria-invalid={!!errors.phone}
+              placeholder="98XXXXXXXX" aria-invalid={!!errors.phone}
               aria-describedby={errors.phone ? `${ids.phone}-err` : undefined}
-              className={cn(inputCls(errors.phone), 'min-w-0 flex-1')} />
+              className="h-full min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-slate-400 focus-visible:outline-none sm:text-[15px]" />
           </div>
         </Field>
         <Field id={ids.email} label="Email" error={errors.email}>
