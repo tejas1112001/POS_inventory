@@ -711,10 +711,12 @@ func (a *API) Mount(rt *rbac.Router) {
 		s            namedStore
 	}{{"/categories", "categories", categories}, {"/brands", "brands", brands}} {
 		rt.Handle(get, e.path, req(e.module, "view"), a.namedList(e.s))
+		rt.Handle(get, e.path+"/{id}", req(e.module, "view"), a.namedGet(e.s))
 		rt.Handle(post, e.path, req(e.module, "create").Uploads(), a.namedCreate(e.s))
 		rt.Handle(put, e.path+"/{id}", req(e.module, "edit").Uploads(), a.namedUpdate(e.s))
 		rt.Handle(del, e.path+"/{id}", req(e.module, "delete"), a.namedDelete(e.s))
 	}
+	rt.Handle(post, "/categories/{id}/move-products", req("categories", "delete"), a.moveCategoryProducts)
 	rt.Handle(get, "/sub-categories", req("categories", "view"), a.listSubCategories)
 	// M3 A6: the GST state codes, for the store, customer and supplier forms.
 	rt.Handle(get, "/gst/states", rbac.Authenticated(), func(w http.ResponseWriter, r *http.Request) {
@@ -729,6 +731,7 @@ func (a *API) Mount(rt *rbac.Router) {
 	rt.Handle(post, "/sub-categories", req("categories", "create"), a.createSubCategory)
 
 	rt.Handle(get, "/units", req("units", "view"), a.listUnits)
+	rt.Handle(get, "/units/{id}", req("units", "view"), a.getUnit)
 	rt.Handle(post, "/units", req("units", "create"), a.createUnit)
 	rt.Handle(put, "/units/{id}", req("units", "edit"), a.updateUnit)
 	rt.Handle(del, "/units/{id}", req("units", "delete"), a.deleteUnit)

@@ -2,6 +2,7 @@ package products
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"sort"
@@ -160,6 +161,20 @@ type posProduct struct {
 	LockedAt        *time.Time       `json:"lockedAt"`
 	LockedBy        *int64           `json:"locked_by"`
 	ProductVariants []posVariant     `json:"ProductVariants"`
+	// VariantDims are the product's variant dimensions in order (Size,
+	// Colour), for the checkout's option dropdowns; left out without.
+	VariantDims []posDim `json:"variantDims,omitempty"`
+}
+
+// posDim is one variant dimension: the attribute key the variants'
+// attributes use, its label, its choices in the shop's order (values not
+// listed come after, as found) and a prefix for its values ("UK" for
+// footwear sizes, as in the variant label "UK 8 / Black").
+type posDim struct {
+	Key     string   `json:"key"`
+	Label   string   `json:"label"`
+	Choices []string `json:"choices,omitempty"`
+	Prefix  string   `json:"prefix,omitempty"`
 }
 
 type posVariant struct {
@@ -185,7 +200,44 @@ type posStock struct {
 	StoreID       int64 `json:"store_id"`
 }
 
-func slimPOS(list []ProductJSON) []posProduct {
+// qPosDimDefs: labels and choices of the attribute definitions.
+const qPosDimDefs = `SELECT key::text, label, choices FROM attribute_defs WHERE deleted_at IS NULL`
+
+type dimDef struct {
+	label   string
+	choices []string
+}
+
+// posDims loads the definitions of the dimensions the products use.
+func posDims(ctx context.Context, tx tenancy.TenantTx, list []ProductJSON) (map[string]dimDef, error) {
+	used := false
+	for _, p := range list {
+		used = used || len(p.VariantDims) > 0
+	}
+	if !used {
+		return nil, nil
+	}
+	rows, err := tx.Query(ctx, qPosDimDefs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]dimDef{}
+	for rows.Next() {
+		var key, label string
+		var raw []byte
+		if err := rows.Scan(&key, &label, &raw); err != nil {
+			return nil, err
+		}
+		var d dimDef
+		d.label = label
+		_ = json.Unmarshal(raw, &d.choices)
+		out[key] = d
+	}
+	return out, rows.Err()
+}
+
+func slimPOS(list []ProductJSON, defs map[string]dimDef) []posProduct {
 	out := make([]posProduct, len(list))
 	for i, p := range list {
 		vs := make([]posVariant, len(p.ProductVariants))
@@ -201,6 +253,16 @@ func slimPOS(list []ProductJSON) []posProduct {
 		}
 		out[i] = posProduct{ID: p.ID, Name: p.Name, Image: p.Image, Category: p.Category, Price: p.Price, Qty: p.Qty, AllowFraction: p.AllowFraction, Units: saleUnits(p.Units),
 			Tax: p.Tax, TaxType: p.TaxType, IsLocked: p.IsLocked, LockedAt: p.LockedAt, LockedBy: p.LockedBy, ProductVariants: vs}
+		for _, k := range p.VariantDims {
+			d := posDim{Key: k, Label: defs[k].label, Choices: defs[k].choices}
+			if d.Label == "" {
+				d.Label = k
+			}
+			if k == attributes.SizeKey {
+				d.Prefix = p.Attributes[attributes.SizeSystemKey]
+			}
+			out[i].VariantDims = append(out[i].VariantDims, d)
+		}
 	}
 	return out
 }
@@ -211,7 +273,10 @@ func (a *API) pos(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, apperr.Invalid("storeId", "storeId query parameter is required."))
 		return
 	}
-	var out []ProductJSON
+	var (
+		out  []ProductJSON
+		defs map[string]dimDef
+	)
 	err := a.ro(r.Context(), tenant(r), func(tx tenancy.TenantTx) error {
 		rows, err := tx.Query(r.Context(), `SELECT p.id FROM products p
 			WHERE p.deleted_at IS NULL AND p.status = 'Active' AND EXISTS (
@@ -225,14 +290,17 @@ func (a *API) pos(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		out, err = load(r.Context(), tx, ids, loadOpts{storeID: storeID})
+		if out, err = load(r.Context(), tx, ids, loadOpts{storeID: storeID}); err != nil {
+			return err
+		}
+		defs, err = posDims(r.Context(), tx, out)
 		return err
 	})
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, slimPOS(out))
+	httpx.WriteJSON(w, http.StatusOK, slimPOS(out, defs))
 }
 
 // barcode finds the product of a barcode or SKU (both unique per tenant).
@@ -319,6 +387,9 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		if err := checkRefs(r.Context(), tx, c); err != nil {
 			return err
 		}
+		if err := checkDates(r.Context(), tx, c, 0); err != nil {
+			return err
+		}
 		var img *uuid.UUID
 		if !ch.Keep() {
 			var err error
@@ -329,6 +400,11 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		id, err := createProduct(r.Context(), tx, c, img, uid)
 		if err != nil {
 			return err
+		}
+		if in.GenerateBarcode {
+			if err := generateMissingBarcodes(r.Context(), tx, id, uid); err != nil {
+				return err
+			}
 		}
 		if err := trackingFor(r.Context(), tx, principal(r), id, in.TracksBatches, true, r.UserAgent()); err != nil {
 			return err
@@ -389,6 +465,9 @@ func (a *API) update(w http.ResponseWriter, r *http.Request) {
 	uid := principal(r).UserID
 	err = a.rw(r.Context(), tenant(r), func(tx tenancy.TenantTx) error {
 		if err := checkRefs(r.Context(), tx, c); err != nil {
+			return err
+		}
+		if err := checkDates(r.Context(), tx, c, id); err != nil {
 			return err
 		}
 		var cur *uuid.UUID

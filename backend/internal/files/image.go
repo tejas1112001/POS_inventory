@@ -23,8 +23,34 @@ const (
 )
 
 // ErrBadImage is returned for anything that is not a valid PNG, JPEG or WebP
-// within the limits. The message is safe to show.
+// within the limits. The message is safe to show. The errors below say
+// which rule failed; each of them is also ErrBadImage (errors.Is).
 var ErrBadImage = errors.New("must be a PNG, JPEG or WebP image up to 2 MiB and 4096x4096")
+
+// badImage is one failed image rule, shown to the user as it is.
+type badImage struct{ msg string }
+
+func (e badImage) Error() string        { return e.msg }
+func (e badImage) Is(target error) bool { return target == ErrBadImage }
+
+// The image rules that can fail, each with its message. All of them are
+// ErrBadImage (errors.Is).
+var (
+	ErrImageType       error = badImage{"Use a PNG, JPEG or WebP picture. Other kinds (GIF, SVG, HEIC…) are not accepted."}
+	ErrImageSize       error = badImage{"The picture is too large: it can be at most 2 MB."}
+	ErrImageDims       error = badImage{"The picture is too big: it can be at most 4096 × 4096 pixels (16 megapixels)."}
+	ErrImageUnreadable error = badImage{"The picture could not be read. It may be damaged; try saving it again as PNG or JPEG."}
+)
+
+// ImageMessage is the message to show for an image error: the failed rule
+// when known, the general message otherwise.
+func ImageMessage(err error) string {
+	var b badImage
+	if errors.As(err, &b) {
+		return b.msg
+	}
+	return ErrBadImage.Error()
+}
 
 // Image is a validated, re-encoded image ready to store.
 type Image struct {
@@ -48,11 +74,11 @@ func ParseDataURI(s string) ([]byte, error) {
 		return nil, ErrBadImage
 	}
 	if base64.StdEncoding.DecodedLen(len(payload)) > MaxImageBytes+3 {
-		return nil, ErrBadImage
+		return nil, ErrImageSize
 	}
 	b, err := base64.StdEncoding.DecodeString(payload)
 	if err != nil {
-		return nil, ErrBadImage
+		return nil, ErrImageUnreadable
 	}
 	return b, nil
 }
@@ -62,26 +88,31 @@ func ParseDataURI(s string) ([]byte, error) {
 // WebP is re-encoded as PNG (there is no pure-Go WebP encoder). SVG, GIF
 // and everything else are rejected.
 func ProcessImage(raw []byte) (Image, error) {
-	if len(raw) == 0 || len(raw) > MaxImageBytes {
-		return Image{}, ErrBadImage
+	if len(raw) == 0 {
+		return Image{}, ErrImageUnreadable
+	}
+	if len(raw) > MaxImageBytes {
+		return Image{}, ErrImageSize
 	}
 	mt := mimetype.Detect(raw).String()
 	switch mt {
 	case "image/png", "image/jpeg", "image/webp":
 	default:
-		return Image{}, ErrBadImage
+		return Image{}, ErrImageType
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(raw))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 ||
-		cfg.Width > MaxImageSide || cfg.Height > MaxImageSide || cfg.Width*cfg.Height > MaxImagePixels {
-		return Image{}, ErrBadImage
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return Image{}, ErrImageUnreadable
+	}
+	if cfg.Width > MaxImageSide || cfg.Height > MaxImageSide || cfg.Width*cfg.Height > MaxImagePixels {
+		return Image{}, ErrImageDims
 	}
 	if (mt == "image/png" && format != "png") || (mt == "image/jpeg" && format != "jpeg") || (mt == "image/webp" && format != "webp") {
-		return Image{}, ErrBadImage
+		return Image{}, ErrImageUnreadable
 	}
 	img, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
-		return Image{}, ErrBadImage
+		return Image{}, ErrImageUnreadable
 	}
 	var out bytes.Buffer
 	res := Image{Width: cfg.Width, Height: cfg.Height}

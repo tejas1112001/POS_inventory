@@ -51,7 +51,7 @@ func TestDashboardFiltersScopeAndChart(t *testing.T) {
 	require.Equal(t, 201, march.Code, march.Raw)
 	april := sell(t, "a", btok, dated(store, "2001-04-02", nil, line(p, 1)), nil)
 	require.Equal(t, 201, april.Code, april.Raw)
-	dc := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"name": "Dash Credit"}})
+	dc := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"phone": "9800000001", "name": "Dash Credit"}})
 	require.Equal(t, 201, dc.Code, dc.Raw)
 	setCreditLimit(t, "a", dc.Body["id"], "10000")
 	ub := dated(store, "2001-04-10", 0, line(p, 1))

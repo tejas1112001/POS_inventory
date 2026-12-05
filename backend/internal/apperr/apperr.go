@@ -89,6 +89,7 @@ const (
 	CodeBatchRequired      = "BATCH_REQUIRED"     // a stock count scan of a batch-tracked product needs its batch
 	CodeAboveMRP           = "ABOVE_MRP"          // a sale line or a price costs more than its MRP (pharmacy plan §6.2)
 	CodeMRPRequired        = "MRP_REQUIRED"       // a pharmacy shop's batch-tracked product has no MRP
+	CodeInUse              = "IN_USE"             // a category, brand or unit still used by products cannot be deleted
 )
 
 // Validation reports field errors.

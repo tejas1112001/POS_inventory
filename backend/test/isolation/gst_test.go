@@ -87,30 +87,30 @@ func TestGSTParties(t *testing.T) {
 
 	// A registered buyer from Karnataka, then without the GSTIN; an
 	// unregistered buyer with only a state.
-	cu := call("POST", "/api/customers", map[string]any{"name": "Kaveri Traders", "gstin": gstinKA,
+	cu := call("POST", "/api/customers", map[string]any{"phone": "9800000001", "name": "Kaveri Traders", "gstin": gstinKA,
 		"legalName": "Kaveri Traders Pvt Ltd", "billingAddress": "4 Residency Road, Bengaluru"})
 	require.Equal(t, 201, cu.Code, cu.Raw)
 	require.Equal(t, gstinKA, cu.Body["gstin"])
 	require.Equal(t, "29", cu.Body["stateCode"])
 	require.Equal(t, "Kaveri Traders Pvt Ltd", cu.Body["legalName"])
 	cid := jsonID(num(cu.Body["id"]))
-	r = call("PUT", "/api/customers/"+cid, map[string]any{"name": "Kaveri Traders", "phone": "080 1234"})
+	r = call("PUT", "/api/customers/"+cid, map[string]any{"name": "Kaveri Traders", "phone": "98765 43210"})
 	require.Equal(t, 200, r.Code, r.Raw)
 	require.Equal(t, gstinKA, r.Body["gstin"], "an old form without the fields keeps them")
 	require.Equal(t, "4 Residency Road, Bengaluru", r.Body["billingAddress"])
-	r = call("PUT", "/api/customers/"+cid, map[string]any{"name": "Kaveri Traders", "gstin": gstinMH, "stateCode": "29"})
+	r = call("PUT", "/api/customers/"+cid, map[string]any{"name": "Kaveri Traders", "phone": "9800000001", "gstin": gstinMH, "stateCode": "29"})
 	require.Equal(t, 400, r.Code, r.Raw)
 	require.Equal(t, "gstin", errField(r))
-	walk := call("POST", "/api/customers", map[string]any{"name": "Asha from Pune", "stateCode": "27"})
+	walk := call("POST", "/api/customers", map[string]any{"phone": "9800000001", "name": "Asha from Pune", "stateCode": "27"})
 	require.Equal(t, 201, walk.Code, walk.Raw)
 	require.Nil(t, walk.Body["gstin"])
 	require.Equal(t, "27", walk.Body["stateCode"])
 
 	// A supplier's GSTIN (purchase tax is a later module).
-	su := call("POST", "/api/suppliers", map[string]any{"name": "Deccan Wholesale", "gstin": gstinMH})
+	su := call("POST", "/api/suppliers", map[string]any{"phone": "9800000002", "name": "Deccan Wholesale", "gstin": gstinMH})
 	require.Equal(t, 201, su.Code, su.Raw)
 	require.Equal(t, "27", su.Body["stateCode"])
-	r = call("POST", "/api/suppliers", map[string]any{"name": "Typo Supplies", "gstin": "27AAPFU0939F1Z"})
+	r = call("POST", "/api/suppliers", map[string]any{"phone": "9800000002", "name": "Typo Supplies", "gstin": "27AAPFU0939F1Z"})
 	require.Equal(t, 400, r.Code, r.Raw)
 	require.Equal(t, "gstin", errField(r))
 }
@@ -184,7 +184,7 @@ func TestGSTSales(t *testing.T) {
 	require.Equal(t, 404, call("GET", "/api/sales/returns/99999999/credit-note", nil).Code)
 
 	// A registered buyer in Karnataka at the Bengaluru store: B2B, within the state.
-	cu := call("POST", "/api/customers", map[string]any{"name": "Kaveri", "gstin": gstinKA, "legalName": "Kaveri Traders Pvt Ltd",
+	cu := call("POST", "/api/customers", map[string]any{"phone": "9800000001", "name": "Kaveri", "gstin": gstinKA, "legalName": "Kaveri Traders Pvt Ltd",
 		"billingAddress": "4 Residency Road, Bengaluru"})
 	require.Equal(t, 201, cu.Code, cu.Raw)
 	body = posSale(num(blr.Body["id"]), line(pb, 1))

@@ -1,4 +1,5 @@
 import { AuthImage } from '@/components/shared/auth-image';
+import { checkImageFile, IMAGE_ACCEPT, IMAGE_RULES_TEXT } from '@/lib/imageCheck';
 import { toast } from '../../../shared/toast/store';
 import React, { useEffect, useState } from 'react';
 
@@ -42,16 +43,21 @@ export default function EntityForm({
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
+  // Picture problems by field: a failed check here or the server's message.
+  const [fileErrors, setFileErrors] = useState({});
   const handleFileChange = async (name, file) => {
     if (!file) {
       handleChange(name, '');
       return;
     }
+    const problem = await checkImageFile(file);
+    setFileErrors((prev) => ({ ...prev, [name]: problem }));
+    if (problem) return;
     try {
       const base64 = await toBase64(file);
       handleChange(name, base64);
-    } catch (err) {
-      setError('Failed to process image. Please try another file.');
+    } catch {
+      setFileErrors((prev) => ({ ...prev, [name]: 'The picture could not be read. Try another file.' }));
     }
   };
 
@@ -69,6 +75,9 @@ export default function EntityForm({
         onCancel();
       }
     } catch (err) {
+      const fieldErr = err?.fields || {};
+      const pictures = Object.fromEntries(fields.filter((f) => f.type === 'image' && fieldErr[f.name]).map((f) => [f.name, fieldErr[f.name]]));
+      if (Object.keys(pictures).length) setFileErrors((prev) => ({ ...prev, ...pictures }));
       setError(err.message || 'Something went wrong. Please try again.');
     } finally {
       setIsSubmitting(false);
@@ -115,7 +124,14 @@ export default function EntityForm({
                   name={field.name}
                   className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500"
                   value={value}
-                  onChange={(e) => handleChange(field.name, e.target.value)}
+                  onChange={(e) => {
+                    handleChange(field.name, e.target.value);
+                    // field.alsoSet(value) returns other fields to change with it.
+                    if (typeof field.alsoSet === 'function') {
+                      const more = field.alsoSet(e.target.value) || {};
+                      setFormData((prev) => ({ ...prev, ...more }));
+                    }
+                  }}
                   required={isRequired}
                 >
                   {options.map((option) => (
@@ -141,15 +157,27 @@ export default function EntityForm({
           if (field.type === 'image') {
             return (
               <div key={field.name} className={field.fullWidth ? 'md:col-span-2' : ''}>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label htmlFor={`ef-${field.name}`} className="block text-sm font-medium text-gray-700 mb-1">
                   {label}
                 </label>
                 <input
+                  id={`ef-${field.name}`}
                   type="file"
-                  accept="image/*"
+                  accept={IMAGE_ACCEPT}
                   className="w-full text-sm text-gray-600"
-                  onChange={(e) => handleFileChange(field.name, e.target.files?.[0])}
+                  aria-invalid={!!fileErrors[field.name]}
+                  aria-describedby={`ef-${field.name}-rules${fileErrors[field.name] ? ` ef-${field.name}-err` : ''}`}
+                  onChange={(e) => {
+                    handleFileChange(field.name, e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
                 />
+                <p id={`ef-${field.name}-rules`} className="mt-1 text-xs text-gray-500">{IMAGE_RULES_TEXT}</p>
+                {fileErrors[field.name] && (
+                  <p id={`ef-${field.name}-err`} role="alert" className="mt-1 text-sm text-red-600">
+                    {fileErrors[field.name]}
+                  </p>
+                )}
                 {value && (
                   <div className="mt-3 flex items-center space-x-3">
                     <AuthImage src={value} alt="Preview" className="w-16 h-16 rounded-lg object-cover border border-gray-300" />
@@ -169,6 +197,10 @@ export default function EntityForm({
           // field.warn(formData) returns a warning shown under the input
           // (saving is still allowed).
           const warning = typeof field.warn === 'function' ? field.warn(formData) : '';
+          // field.disabled may be a function of the values; field.attrs are
+          // extra input attributes (inputMode, maxLength, pattern, min, max…).
+          const disabled = typeof field.disabled === 'function' ? field.disabled(formData) : Boolean(field.disabled);
+          const describedBy = [field.hint && `ef-${field.name}-hint`, warning && `ef-${field.name}-warn`].filter(Boolean).join(' ') || undefined;
           return (
             <div key={field.name}>
               <label htmlFor={`ef-${field.name}`} className="block text-sm font-medium text-gray-700 mb-1">
@@ -179,13 +211,20 @@ export default function EntityForm({
                 name={field.name}
                 type={field.type || 'text'}
                 step={field.type === 'number' ? field.step || 'any' : undefined}
-                className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500"
-                placeholder={field.placeholder}
+                className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-500"
+                placeholder={typeof field.placeholder === 'function' ? field.placeholder(formData) : field.placeholder}
                 value={value}
                 onChange={(e) => handleChange(field.name, e.target.value)}
                 required={isRequired}
-                aria-describedby={warning ? `ef-${field.name}-warn` : undefined}
+                disabled={disabled}
+                aria-describedby={describedBy}
+                {...(field.attrs || {})}
               />
+              {field.hint && (
+                <p id={`ef-${field.name}-hint`} className="mt-1 text-xs text-gray-500">
+                  {field.hint}
+                </p>
+              )}
               {warning && (
                 <p id={`ef-${field.name}-warn`} className="mt-1 text-xs text-amber-700">
                   {warning}

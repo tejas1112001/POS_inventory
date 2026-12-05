@@ -65,7 +65,7 @@ func seedCanary(t *testing.T) canaryTenant {
 		r := post(path, body)
 		c.ids = append(c.ids, id(r.Body["id"]))
 	}
-	cu := post("/api/customers", map[string]any{"name": m + "-customer", "image": pngDataURI(t, color.RGBA{B: 9, A: 255})})
+	cu := post("/api/customers", map[string]any{"phone": "9800000001", "name": m + "-customer", "image": pngDataURI(t, color.RGBA{B: 9, A: 255})})
 	c.ids = append(c.ids, id(cu.Body["id"]))
 	c.fileIDs = append(c.fileIDs, strings.TrimPrefix(cu.Body["image"].(string), "/api/files/"))
 	supplier := createSupplier(t, l, tok, m+"-supplier")

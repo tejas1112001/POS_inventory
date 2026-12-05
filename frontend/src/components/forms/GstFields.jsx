@@ -1,4 +1,4 @@
-import { SelectField, TextField } from '@/components/kit/Form';
+import { SearchSelectField, SelectField, TextField } from '@/components/kit/Form';
 import { GSTIN_RULE, useGstStates, useUqcs } from '@/lib/gst';
 
 // StateField is a GST state select (M3). It is drawn once the list has
@@ -26,6 +26,25 @@ export function UqcField({ name = 'uqc', label = 'GST unit code (UQC)', hint = '
   if (!uqcs) {
     return <p className="text-sm text-muted-foreground">Loading unit codes…</p>;
   }
-  const options = [{ value: '', label: 'Not set (OTH)' }, ...uqcs.map((u) => ({ value: u.code, label: `${u.code} · ${u.name}` }))];
-  return <SelectField name={name} label={label} hint={hint} options={options} />;
+  const options = [{ value: '', label: 'Not set (OTH)', keywords: 'none other' }, ...uqcs.map((u) => ({ value: u.code, label: `${u.code} · ${u.name}` }))];
+  // About 45 codes: searched by code or name ("kg" finds KGS, "box" BOX).
+  return (
+    <SearchSelectField
+      name={name}
+      label={label}
+      hint={hint}
+      options={options}
+      placeholder="Not set (OTH)"
+      searchPlaceholder="Search code or unit name…"
+      emptyText="No unit code matches. Try the unit's name, such as kilograms."
+    />
+  );
+}
+
+// UqcName shows a unit code with its name ("KGS · Kilograms"), for views.
+export function UqcName({ code }) {
+  const uqcs = useUqcs();
+  if (!code) return 'Not set (OTH)';
+  const u = uqcs?.find((x) => x.code === code);
+  return u ? `${u.code} · ${u.name}` : code;
 }

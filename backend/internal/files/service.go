@@ -166,11 +166,11 @@ func (s *Service) Prepare(ctx context.Context, t tenancy.Tenant, field string, v
 	case strings.HasPrefix(*v, "data:"):
 		raw, err := ParseDataURI(*v)
 		if err != nil {
-			return nil, apperr.Validation(map[string]string{field: ErrBadImage.Error()})
+			return nil, apperr.Validation(map[string]string{field: ImageMessage(err)})
 		}
 		img, err := ProcessImage(raw)
 		if err != nil {
-			return nil, apperr.Validation(map[string]string{field: ErrBadImage.Error()})
+			return nil, apperr.Validation(map[string]string{field: ImageMessage(err)})
 		}
 		st, err := s.StoreImage(ctx, t, img)
 		if err != nil {
@@ -413,7 +413,7 @@ func (s *Service) Upload(ctx context.Context, t tenancy.Tenant, purpose string, 
 	}
 	img, err := ProcessImage(raw)
 	if err != nil {
-		return uuid.Nil, apperr.Validation(map[string]string{"file": ErrBadImage.Error()})
+		return uuid.Nil, apperr.Validation(map[string]string{"file": ImageMessage(err)})
 	}
 	st, err := s.StoreImage(ctx, t, img)
 	if err != nil {

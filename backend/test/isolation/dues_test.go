@@ -22,7 +22,7 @@ func TestCustomerDuesCollectReverseStatement(t *testing.T) {
 	host := tenants["a"].Host
 	store := storeIDs(t, "a", tok)[0]
 	p := stockedProduct(t, "a", tok, "DUES-P", store, 100)
-	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"name": "Dues Meera"}})
+	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"phone": "9800000001", "name": "Dues Meera"}})
 	require.Equal(t, 201, cu.Code, cu.Raw)
 	cid := cu.Body["id"]
 	cpath := fmt.Sprintf("/api/customers/%v", cid)
