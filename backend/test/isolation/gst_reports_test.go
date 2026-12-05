@@ -44,9 +44,9 @@ func TestGSTReturns(t *testing.T) {
 	tea := product("GR-TEA", "18", "0902", mum, 2000) // 120.50 + 18 %
 	rice := product("GR-RICE", "0", "1006", mum, 10)  // 0 %
 	kaTea := product("GR-KATEA", "18", "0902", num(blr.Body["id"]), 10)
-	kaveri := call("POST", "/api/customers", map[string]any{"name": "Kaveri", "gstin": gstinKA, "legalName": "Kaveri Traders Pvt Ltd"})
+	kaveri := call("POST", "/api/customers", map[string]any{"phone": "9800000001", "name": "Kaveri", "gstin": gstinKA, "legalName": "Kaveri Traders Pvt Ltd"})
 	require.Equal(t, 201, kaveri.Code, kaveri.Raw)
-	big := call("POST", "/api/customers", map[string]any{"name": "Big buyer", "address": "1 MG Road, Bengaluru"})
+	big := call("POST", "/api/customers", map[string]any{"phone": "9800000001", "name": "Big buyer", "address": "1 MG Road, Bengaluru"})
 	require.Equal(t, 201, big.Code, big.Raw)
 
 	sale := func(store float64, ln map[string]any, place string, customer any) resp {

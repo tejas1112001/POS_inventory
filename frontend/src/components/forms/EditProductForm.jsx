@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../services/api';
 import { useShopSettings } from '../../hooks/useShopSettings';
-import { formatCurrency } from '../../lib/format';
+import { formatCurrency, todayInShop } from '../../lib/format';
+import { dateProblems } from '../../lib/productDates';
 import { mrpBody, mrpPackBody, mrpWarning } from '../../lib/mrp';
 import EntityForm from './EntityForm';
 import ProductUnitsEditor from './ProductUnitsEditor';
@@ -16,6 +17,14 @@ const buildSelectOptions = (items = [], labelKey = 'name') => {
     })),
   ];
 };
+
+// The date rules on an edit (only single products show the dates).
+const editDateProblems = (v) =>
+  dateProblems({ manufacturedDate: v.manufacturedDate || '', expiryDate: v.expiryDate || '', today: todayInShop(), isNew: false });
+
+// A blank first option, so a product without the value shows "Not set"
+// instead of looking like the first choice.
+const NOT_SET = { label: 'Not set', value: '' };
 
 const getProductVariants = (product) => {
   return product?.ProductVariants || product?.variants || [];
@@ -39,6 +48,9 @@ const buildVariantsPayload = (product, values) => {
     cost: Number(variant.cost || 0),
     weight: Number(variant.weight || 0),
     attributes: variant.attributes || {},
+    // Sent back as they are: left out, the server would clear them.
+    expiryDate: variant.expiryDate || null,
+    manufacturedDate: variant.manufacturedDate || null,
     inventories: getInventories(variant),
   }));
 
@@ -60,6 +72,8 @@ const buildVariantsPayload = (product, values) => {
       sku: values.sku || variants[0].sku,
       itemBarcode: values.itemBarcode || variants[0].itemBarcode,
       price: values.price === '' ? variants[0].price : Number(values.price),
+      manufacturedDate: values.manufacturedDate || null,
+      expiryDate: values.expiryDate || null,
       mrp: mrpBody(values.mrp), // other variants leave mrp out: the server keeps theirs
       mrpPack: mrpPackBody(values.mrpPack),
     };
@@ -143,6 +157,7 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
       slug: product?.slug || '',
       taxType: product?.taxType || '',
       tax: product?.tax ?? '',
+      hsnCode: product?.hsnCode || '',
       discountType: product?.discountType || '',
       discountValue: product?.discountValue ?? '',
       barcodeSymbology: product?.barcodeSymbology || '',
@@ -155,6 +170,8 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
       quantity: primaryInventory?.qty ?? '',
       quantityAlert: primaryInventory?.quantityAlert ?? '',
       storeId: primaryInventory?.storeId || '',
+      manufacturedDate: primaryVariant?.manufacturedDate || '',
+      expiryDate: primaryVariant?.expiryDate || '',
       allowFraction: String(!!product?.allowFraction),
       units: unitRowsFromProduct(product), // H3: other units
     }),
@@ -225,7 +242,7 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
         name: 'sellingType',
         label: 'Selling type',
         type: 'select',
-        options: ['Online', 'POS'],
+        options: [NOT_SET, 'Online', 'POS'],
       },
       {
         name: 'slug',
@@ -242,7 +259,7 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
         name: 'taxType',
         label: 'Tax type',
         type: 'select',
-        options: ['Exclusive', 'Inclusive'],
+        options: [NOT_SET, 'Exclusive', 'Inclusive'],
       },
       {
         name: 'tax',
@@ -250,21 +267,33 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
         type: 'number',
       },
       {
+        name: 'hsnCode',
+        label: 'HSN code',
+        placeholder: '2 to 8 digits, e.g. 0902',
+        hint: 'Optional. Printed on GST invoices.',
+        attrs: { inputMode: 'numeric', maxLength: 8, pattern: '[0-9]{2,8}', title: '2 to 8 digits, such as 0902 or 61091000.', autoComplete: 'off' },
+      },
+      {
         name: 'discountType',
         label: 'Discount type',
         type: 'select',
-        options: ['Percentage', 'Fixed'],
+        options: [{ label: 'None', value: '' }, 'Percentage', 'Fixed'],
+        // None: no discount, so the value is cleared and turned off.
+        alsoSet: (v) => (v ? null : { discountValue: '' }),
       },
       {
         name: 'discountValue',
         label: 'Discount value',
         type: 'number',
+        disabled: (v) => !v.discountType,
+        placeholder: (v) => (v.discountType === 'Percentage' ? 'Percent off, 0 to 100' : v.discountType === 'Fixed' ? 'Amount off' : 'No discount'),
+        attrs: { min: 0 },
       },
       {
         name: 'barcodeSymbology',
         label: 'Barcode symbology',
         type: 'select',
-        options: ['Code 128', 'Code 39', 'UPC-A'],
+        options: [NOT_SET, 'Code 128', 'Code 39', 'UPC-A'],
       },
       {
         name: 'image',
@@ -326,12 +355,34 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
         label: 'Quantity alert',
         type: 'number',
       },
+      {
+        name: 'manufacturedDate',
+        label: 'Manufactured date',
+        type: 'date',
+        attrs: { max: todayInShop() },
+        warn: (v) => editDateProblems(v).manufacturedDate,
+      },
+      {
+        name: 'expiryDate',
+        label: 'Expiry date',
+        type: 'date',
+        // A past expiry date is allowed on an edit (old stock), with a warning.
+        warn: (v) => {
+          const p = editDateProblems(v);
+          return p.expiryDate || p.expiryWarning;
+        },
+      },
     ];
   }, [options, isSingle, pricesIncludeTax]);
 
   const handleSubmit = (values) => {
     if (!product?.id) {
       return Promise.reject(new Error('Product record is missing an id.'));
+    }
+
+    const dates = editDateProblems(values);
+    if (dates.manufacturedDate || dates.expiryDate) {
+      return Promise.reject(new Error(dates.manufacturedDate || dates.expiryDate));
     }
 
     const unitRows = values.units || [];
@@ -351,8 +402,9 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
       productType: product.productType,
       taxType: values.taxType || null,
       tax: values.tax === '' ? null : Number(values.tax),
+      hsnCode: String(values.hsnCode || '').trim() || null,
       discountType: values.discountType || null,
-      discountValue: values.discountValue === '' ? null : Number(values.discountValue),
+      discountValue: !values.discountType || values.discountValue === '' ? null : Number(values.discountValue),
       warranties: product.warranties || null,
       barcodeSymbology: values.barcodeSymbology || product.barcodeSymbology || null,
       sellingType: values.sellingType || null,

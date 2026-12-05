@@ -149,7 +149,7 @@ func TestCheckoutPOSPayloadServerTotals(t *testing.T) {
 	}
 
 	// Explicit customer, paid: 0 respected, partial, back-dated, Pending.
-	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"name": "Asha"}})
+	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"phone": "9800000001", "name": "Asha"}})
 	require.Equal(t, 201, cu.Code)
 	setCreditLimit(t, "a", cu.Body["id"], "10000")
 	body := posSale(store, line(p, 1))

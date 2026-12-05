@@ -19,7 +19,7 @@ func TestPaymentVerificationRecorded(t *testing.T) {
 	host := tenants["a"].Host
 	store := storeIDs(t, "a", tok)[0]
 	p := stockedProduct(t, "a", tok, "PAY-VERIFY", store, 50)
-	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"name": "Verify Vani"}})
+	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"phone": "9800000001", "name": "Verify Vani"}})
 	require.Equal(t, 201, cu.Code, cu.Raw)
 	cid := cu.Body["id"]
 	setCreditLimit(t, "a", cid, "1000")

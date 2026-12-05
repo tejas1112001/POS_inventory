@@ -72,6 +72,18 @@ func TestProcessImageRejects(t *testing.T) {
 		_, err := ProcessImage(b)
 		require.ErrorIs(t, err, ErrBadImage, name)
 	}
+	// Each failed rule has its own message.
+	for want, b := range map[error][]byte{
+		ErrImageType:       gb.Bytes(),
+		ErrImageSize:       bytes.Repeat([]byte{0}, MaxImageBytes+1),
+		ErrImageDims:       pngBytes(t, MaxImageSide+1, 1),
+		ErrImageUnreadable: pngBytes(t, 10, 10)[:40],
+	} {
+		_, err := ProcessImage(b)
+		require.Equal(t, want, err)
+		require.Equal(t, want.Error(), ImageMessage(err))
+	}
+	require.Equal(t, ErrBadImage.Error(), ImageMessage(errors.New("other")))
 }
 
 func TestReencodeStripsTrailingData(t *testing.T) {

@@ -27,6 +27,8 @@ type unitJSON struct {
 	// UQC is the GST unit code for the HSN summary (GSTR-1); null: OTH.
 	UQC *string `json:"uqc"`
 	stamp
+	// ProductCount: products (not deleted) whose unit or other unit it is.
+	ProductCount int `json:"productCount"`
 }
 
 type unitIn struct {
@@ -38,18 +40,25 @@ type unitIn struct {
 }
 
 const (
-	qUnitCols   = `x.id, x.name::text, x.short_name, x.status, x.created_by, coalesce(u.name, 'Unknown'), x.created_at, x.updated_at, x.uqc`
+	qUnitCols = `x.id, x.name::text, x.short_name, x.status, x.created_by, coalesce(u.name, 'Unknown'), x.created_at, x.updated_at, x.uqc,
+		(SELECT count(*) FROM products p WHERE p.deleted_at IS NULL AND (p.unit_id = x.id
+			OR EXISTS (SELECT 1 FROM product_units pu WHERE pu.product_id = p.id AND pu.unit_id = x.id)))`
 	qUnitCount  = `SELECT count(*) FROM units WHERE deleted_at IS NULL AND ($1 = '' OR name ILIKE $1 OR short_name ILIKE $1) AND ($2 = '' OR status = $2)`
 	qUnitList   = `SELECT ` + qUnitCols + ` FROM units x LEFT JOIN users u ON u.id = x.created_by WHERE x.deleted_at IS NULL AND ($3 = '' OR x.name ILIKE $3 OR x.short_name ILIKE $3) AND ($4 = '' OR x.status = $4) ORDER BY x.created_at DESC, x.id DESC LIMIT $1 OFFSET $2`
 	qUnitInsert = `WITH x AS (INSERT INTO units (name, short_name, status, created_by, uqc) VALUES ($1, $2, $3, NULLIF($4, 0), NULLIF($5, '')) RETURNING *) SELECT ` + qUnitCols + ` FROM x LEFT JOIN users u ON u.id = x.created_by`
 	qUnitUpdate = `WITH x AS (UPDATE units SET name = $2, short_name = $3, status = $4, uqc = CASE WHEN $5 THEN NULLIF($6, '') ELSE uqc END, updated_at = now()
 		WHERE id = $1 AND deleted_at IS NULL RETURNING *) SELECT ` + qUnitCols + ` FROM x LEFT JOIN users u ON u.id = x.created_by`
-	qUnitDelete = `UPDATE units SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`
+	qUnitGet    = `SELECT ` + qUnitCols + ` FROM units x LEFT JOIN users u ON u.id = x.created_by WHERE x.id = $1 AND x.deleted_at IS NULL`
+	qUnitUsedBy = `p.deleted_at IS NULL AND (p.unit_id = $1 OR EXISTS (SELECT 1 FROM product_units pu WHERE pu.product_id = p.id AND pu.unit_id = $1))`
+	qUnitDelete = `UPDATE units SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL
+		AND NOT EXISTS (SELECT 1 FROM products p WHERE ` + qUnitUsedBy + `)`
+	qUnitInUse = `SELECT count(*) FROM products p WHERE ` + qUnitUsedBy + `
+		AND EXISTS (SELECT 1 FROM units WHERE id = $1 AND deleted_at IS NULL)`
 )
 
 func scanUnit(row pgx.Row) (unitJSON, error) {
 	var x unitJSON
-	err := row.Scan(&x.ID, &x.Name, &x.ShortName, &x.Status, &x.CreatedBy, &x.CreatedByName, &x.CreatedAt, &x.UpdatedAt, &x.UQC)
+	err := row.Scan(&x.ID, &x.Name, &x.ShortName, &x.Status, &x.CreatedBy, &x.CreatedByName, &x.CreatedAt, &x.UpdatedAt, &x.UQC, &x.ProductCount)
 	return x, err
 }
 
@@ -161,10 +170,38 @@ func (a *API) updateUnit(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
+func (a *API) getUnit(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	var out unitJSON
+	err = a.ro(r.Context(), tenant(r), func(tx tenancy.TenantTx) error {
+		var err error
+		out, err = scanUnit(tx.QueryRow(r.Context(), qUnitGet, id))
+		return notFound(err)
+	})
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// deleteUnit refuses a unit that products still use, as their unit or one
+// of their other units (409 IN_USE).
 func (a *API) deleteUnit(w http.ResponseWriter, r *http.Request) {
 	a.softDelete(w, r, func(tx tenancy.TenantTx, id int64) (bool, error) {
 		tag, err := tx.Exec(r.Context(), qUnitDelete, id)
-		return tag.RowsAffected() == 1, err
+		if err != nil || tag.RowsAffected() == 1 {
+			return err == nil, err
+		}
+		return false, inUseErr(r.Context(), tx, id, "Unit", func(ctx context.Context, tx tenancy.TenantTx, id int64) (int, error) {
+			var n int
+			err := tx.QueryRow(ctx, qUnitInUse, id).Scan(&n)
+			return n, err
+		})
 	})
 }
 
@@ -262,7 +299,7 @@ func parseSupplier(r *http.Request) (supplierIn, error) {
 	if in.Email, err = optionalEmail(in.Email); err != nil {
 		return in, err
 	}
-	if in.Phone, err = optionalText("phone", in.Phone, 40); err != nil {
+	if in.Phone, err = supplierPhone(in.Phone); err != nil {
 		return in, err
 	}
 	if in.Address, err = optionalText("address", in.Address, 500); err != nil {
@@ -346,16 +383,18 @@ func (a *API) updateSupplier(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	in, err := parseSupplier(r)
-	if err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
+	// Not found comes before the field checks (an old record may have no
+	// phone yet; another shop's id is a 404 whatever the body).
 	var before *uuid.UUID
 	if err := a.ro(r.Context(), tenant(r), func(tx tenancy.TenantTx) error {
 		return tx.QueryRow(r.Context(), `SELECT image_file_id FROM suppliers WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&before)
 	}); err != nil {
 		httpx.WriteError(w, r, notFound(err))
+		return
+	}
+	in, err := parseSupplier(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
 		return
 	}
 	ch, err := a.imageOp(r, "image", in.Image, before, files.PurposeSupplierImage)
@@ -449,7 +488,10 @@ const (
 	qCusInsert = `WITH x AS (INSERT INTO customers (name, email, phone, address, city, country, image_file_id, status, created_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, 0)) RETURNING *) SELECT ` + qCusCols + ` FROM x LEFT JOIN users u ON u.id = x.created_by`
 	qCusCurrent = `SELECT image_file_id FROM customers WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`
-	qCusUpdate  = `WITH x AS (UPDATE customers SET name = $2, email = $3, phone = $4, address = $5, city = $6, country = $7, image_file_id = $8, status = $9, updated_at = now()
+	// qCusBefore: the picture, and whether it is the walk-in customer.
+	qCusBefore = `SELECT image_file_id, coalesce(id = (SELECT default_customer_id FROM settings WHERE id = 1), false)
+		FROM customers WHERE id = $1 AND deleted_at IS NULL`
+	qCusUpdate = `WITH x AS (UPDATE customers SET name = $2, email = $3, phone = $4, address = $5, city = $6, country = $7, image_file_id = $8, status = $9, updated_at = now()
 		WHERE id = $1 RETURNING *) SELECT ` + qCusCols + ` FROM x LEFT JOIN users u ON u.id = x.created_by`
 	qCusDelete = `UPDATE customers SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL
 		AND id IS DISTINCT FROM (SELECT default_customer_id FROM settings WHERE id = 1)`
@@ -486,7 +528,9 @@ func scanCustomer(row pgx.Row) (customerJSON, error) {
 	return x, err
 }
 
-func parseCustomer(r *http.Request) (customerIn, error) {
+// parseCustomer reads and checks a customer. walkIn: the shop's walk-in
+// customer, which needs no phone number (phone.go).
+func parseCustomer(r *http.Request, walkIn bool) (customerIn, error) {
 	var in customerIn
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		return in, err
@@ -502,10 +546,13 @@ func parseCustomer(r *http.Request) (customerIn, error) {
 		name string
 		v    *string
 		max  int
-	}{{"phone", &in.Phone, 40}, {"address", &in.Address, 500}, {"city", &in.City, 120}, {"country", &in.Country, 120}} {
+	}{{"address", &in.Address, 500}, {"city", &in.City, 120}, {"country", &in.Country, 120}} {
 		if *f.v, err = optionalText(f.name, *f.v, f.max); err != nil {
 			return in, err
 		}
+	}
+	if in.Phone, err = customerPhone(in.Phone, walkIn); err != nil {
+		return in, err
 	}
 	in.Status = normStatus(in.Status)
 	return in, nil
@@ -575,7 +622,7 @@ func (a *API) listCustomers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) createCustomer(w http.ResponseWriter, r *http.Request) {
-	in, err := parseCustomer(r)
+	in, err := parseCustomer(r, false)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -617,16 +664,19 @@ func (a *API) updateCustomer(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	in, err := parseCustomer(r)
-	if err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-	var before *uuid.UUID
+	var (
+		before *uuid.UUID
+		walkIn bool
+	)
 	if err := a.ro(r.Context(), tenant(r), func(tx tenancy.TenantTx) error {
-		return tx.QueryRow(r.Context(), `SELECT image_file_id FROM customers WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&before)
+		return tx.QueryRow(r.Context(), qCusBefore, id).Scan(&before, &walkIn)
 	}); err != nil {
 		httpx.WriteError(w, r, notFound(err))
+		return
+	}
+	in, err := parseCustomer(r, walkIn)
+	if err != nil {
+		httpx.WriteError(w, r, err)
 		return
 	}
 	ch, err := a.imageOp(r, "image", in.Image, before, files.PurposeCustomerImage)

@@ -23,7 +23,7 @@ func TestSplitPartPaymentAndCredit(t *testing.T) {
 	host := tenants["a"].Host
 	store := storeIDs(t, "a", tok)[0]
 	p := stockedProduct(t, "a", tok, "PAY-SPLIT", store, 100)
-	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"name": "Credit Kiran"}})
+	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"phone": "9800000001", "name": "Credit Kiran"}})
 	require.Equal(t, 201, cu.Code, cu.Raw)
 	cid := cu.Body["id"]
 	setCreditLimit(t, "a", cid, "300")

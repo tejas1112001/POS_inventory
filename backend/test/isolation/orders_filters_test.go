@@ -16,7 +16,7 @@ func TestOrderListFilters(t *testing.T) {
 	host := tenants["a"].Host
 	store := storeIDs(t, "a", tok)[0]
 	p := stockedProduct(t, "a", tok, "ORD-F", store, 20)
-	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"name": "Zebulon Orderfilter"}})
+	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"phone": "9800000001", "name": "Zebulon Orderfilter"}})
 	require.Equal(t, 201, cu.Code, cu.Raw)
 	// 2004: a year no other test uses.
 	setCreditLimit(t, "a", cu.Body["id"], "10000")

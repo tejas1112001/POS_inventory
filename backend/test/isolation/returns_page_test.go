@@ -16,7 +16,7 @@ func TestReturnListAndPage(t *testing.T) {
 	host := tenants["a"].Host
 	store := storeIDs(t, "a", tok)[0]
 	p := stockedProduct(t, "a", tok, "RET-PAGE", store, 10)
-	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"name": "Wilhelmina Returnpage"}})
+	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"phone": "9800000001", "name": "Wilhelmina Returnpage"}})
 	require.Equal(t, 201, cu.Code, cu.Raw)
 	// 2005: a year no other test uses.
 	sb := dated(store, "2005-03-01", nil, line(p, 3))

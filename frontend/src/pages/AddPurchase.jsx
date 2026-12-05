@@ -5,7 +5,8 @@ import FormPageLayout, { FormCard, FormBody } from '../components/forms/FormPage
 import FormStepper from '../components/forms/FormStepper';
 import { useFormWizard, FORM_STEPS } from '../hooks/useFormWizard';
 import { useNavigate } from 'react-router-dom';
-import SupplierModal from '../components/forms/SupplierModal';
+import QuickAddDialog from '../components/forms/QuickAddDialog';
+import { supplierConfig } from './recordConfigs';
 import { api } from '../services/api';
 import { todayInShop } from '@/lib/format';
 import { beep, findByCode } from '@/lib/scan';
@@ -25,6 +26,8 @@ const AddPurchase = () => {
   const [products, setProducts] = useState([]);
   const [stores, setStores] = useState([]);
   const [showSupplierModal, setShowSupplierModal] = useState(false);
+  // The chosen supplier; one added with "+ Add New" is selected.
+  const [supplierId, setSupplierId] = useState('');
   const [purchaseItems, setPurchaseItems] = useState([]);
   const { currentStep, goNext, goBack, goToStep } = useFormWizard(2);
   const { hasPermission } = usePermission();
@@ -51,7 +54,7 @@ const AddPurchase = () => {
 };
   const handleSupplierCreated = (newSupplier) => {
     setSuppliers(prevSuppliers => [...prevSuppliers, newSupplier]);
-    setShowSupplierModal(false);
+    setSupplierId(String(newSupplier.id));
   };
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -244,17 +247,23 @@ const AddPurchase = () => {
                   <label className="block text-sm font-medium text-gray-700 mb-1">
                     Supplier <span className="text-red-500">*</span>
                   </label>
-                  <button 
-                    type="button" 
-                    onClick={() => setShowSupplierModal(true)}
-                    className="flex items-center text-black text-sm"
-                  >
-                    <PlusCircleIcon className="w-4 h-4 mr-1" />
-                    Add New
-                  </button>
+                  {hasPermission('suppliers', 'create') && (
+                    <button
+                      type="button"
+                      onClick={() => setShowSupplierModal(true)}
+                      className="flex items-center text-black text-sm"
+                      aria-label="Add new supplier"
+                    >
+                      <PlusCircleIcon className="w-4 h-4 mr-1" aria-hidden="true" />
+                      Add New
+                    </button>
+                  )}
                 </div>
-                <select 
-                  name="supplierId" 
+                <select
+                  name="supplierId"
+                  aria-label="Supplier"
+                  value={supplierId}
+                  onChange={(e) => setSupplierId(e.target.value)}
                   className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500"
                   required
                 >
@@ -524,11 +533,14 @@ const AddPurchase = () => {
         />
         </FormCard>
       </form>
-      <SupplierModal 
-        showModal={showSupplierModal}
-        setShowModal={setShowSupplierModal}
-        onSupplierCreated={handleSupplierCreated}
-      />
+      {showSupplierModal && (
+        <QuickAddDialog
+          config={supplierConfig}
+          open
+          onOpenChange={(o) => !o && setShowSupplierModal(false)}
+          onCreated={handleSupplierCreated}
+        />
+      )}
     </FormPageLayout>
   );
 };

@@ -5,19 +5,22 @@ import FormPageLayout, { FormCard, FormBody } from '../components/forms/FormPage
 import FormStepper from '../components/forms/FormStepper';
 import { useFormWizard, FORM_STEPS } from '../hooks/useFormWizard';
 import { useNavigate } from 'react-router-dom';
-import SubcategoryModal from '../components/forms/SubcategoryModal';
-import SupplierModal from '../components/forms/SupplierModal'; 
+import QuickAddDialog from '../components/forms/QuickAddDialog';
+import { brandConfig, categoryConfig, subCategoryConfig, supplierConfig, unitConfig } from './recordConfigs';
 import StoreModal from '../components/forms/StoreModal';
 import { usePos } from '../hooks/usePos';
 import { usePermission } from '../hooks/usePermission';
 import { api } from '../services/api';
 import { useShopSettings } from '../hooks/useShopSettings';
-import { formatCurrency } from '../lib/format';
+import { useModules } from '../hooks/useModules';
+import { formatCurrency, todayInShop } from '../lib/format';
+import { dateProblems, laterOf, nextDay } from '../lib/productDates';
 import { mrpBody, mrpPackBody, mrpWarning } from '../lib/mrp';
 import { qtyStep, roundQty } from '../lib/qty';
 import { checkWizard, formValues, stepClass } from '../lib/wizard';
 import { unitsPayload, unitsProblem } from '../lib/productUnits';
 import ProductUnitsEditor from '../components/forms/ProductUnitsEditor';
+import { checkImageFile, IMAGE_ACCEPT, IMAGE_RULES_TEXT, readAsDataUrl } from '../lib/imageCheck';
 import {
   ArrowLeftIcon,
   ArrowPathIcon,
@@ -30,9 +33,49 @@ import {
   XMarkIcon
 } from '@heroicons/react/24/outline';
 
+// PickField: a select with "+ Add New" (a quick-add popup) by its label.
+function PickField({ id, label, required, value, onChange, items, placeholder = 'Select', disabled, onAdd }) {
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-1">
+        <label htmlFor={id} className="block text-sm font-medium text-gray-700">
+          {label} {required && <span className="text-red-500">*</span>}
+        </label>
+        {onAdd && (
+          <button type="button" onClick={onAdd} className="flex items-center text-black text-sm" aria-label={`Add new ${label.toLowerCase()}`}>
+            <PlusCircleIcon className="w-4 h-4 mr-1" aria-hidden="true" />
+            Add New
+          </button>
+        )}
+      </div>
+      <select
+        id={id}
+        name={id}
+        className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-500"
+        required={required}
+        disabled={disabled}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">{placeholder}</option>
+        {items.map((it) => (
+          <option key={it.id} value={it.id}>
+            {it.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 const AddProduct = () => {
   const [showStoreModal, setShowStoreModal] = useState(false);
-  const [showSubcategoryModal, setShowSubcategoryModal] = useState(false); 
+  // "+ Add New" next to Category, Sub Category, Brand and Unit: which
+  // quick-add popup is open (null: none). The new record is selected.
+  const [quickAdd, setQuickAdd] = useState(null);
+  const [categoryId, setCategoryId] = useState('');
+  const [subCategoryId, setSubCategoryId] = useState('');
+  const [brandId, setBrandId] = useState('');
   const [categories, setCategories] = useState([]);
   const [brands, setBrands] = useState([]);
   const [units, setUnits] = useState([]);
@@ -41,6 +84,8 @@ const AddProduct = () => {
   const { currentUser } = usePos();
   const { hasPermission } = usePermission();
   const [showSupplierModal, setShowSupplierModal] = useState(false);
+  // The chosen supplier; one added with "+ Add New" is selected.
+  const [supplierId, setSupplierId] = useState('');
   const { currentStep, goNext, goBack, goToStep } = useFormWizard(4);
   const { settings } = useShopSettings();
   // Warnings for a price above its MRP, by row ('single', 1, 2). The
@@ -60,6 +105,13 @@ const AddProduct = () => {
   };
   
   const navigate = useNavigate();  
+  const { hasModule } = useModules();
+  // Barcode "Generate": the server gives the next free in-store EAN-13 when
+  // the product is saved (Barcode labels module), so codes never clash.
+  const canGenerateBarcode = hasModule('barcode_labels');
+  const [generateBarcode, setGenerateBarcode] = useState(false);
+  // Discount: "" is None (no discount), which leaves the value off.
+  const [discountType, setDiscountType] = useState('');
   const [productType, setProductType] = useState('single');
   // H3: sold in part units (kg, metres, litres): stock and sales take 3 decimals.
   const [allowFraction, setAllowFraction] = useState(false);
@@ -68,11 +120,22 @@ const AddProduct = () => {
   const [unitRows, setUnitRows] = useState([]);
   const unitsError = unitsProblem(unitRows, baseUnitId, allowFraction);
   const [selectedImages, setSelectedImages] = useState([]);
+  // The picture's problem: a failed check here or the server's message.
+  const [imageError, setImageError] = useState('');
   const [suppliers, setSuppliers] = useState([]);
   const [customFields, setCustomFields] = useState({
     warranties: false,
     manufacturer: false,
     expiry: false
+  });
+  // Manufacturing and expiry dates (only while their fields are shown).
+  const [dates, setDates] = useState({ manufacturedDate: '', expiryDate: '' });
+  const today = todayInShop();
+  const dateErr = dateProblems({
+    manufacturedDate: customFields.manufacturer ? dates.manufacturedDate : '',
+    expiryDate: customFields.expiry ? dates.expiryDate : '',
+    today,
+    isNew: true,
   });
 
   useEffect(() => {
@@ -104,12 +167,39 @@ const AddProduct = () => {
   };
   const handleSupplierCreated = (newSupplier) => {
     setSuppliers(prevSuppliers => [...prevSuppliers, newSupplier]);
-    setShowSupplierModal(false);
+    setSupplierId(String(newSupplier.id));
   };
   
-  const handleSubcategoryCreated = (newSubcategory) => {
-    setSubCategories(prevSubCategories => [...prevSubCategories, newSubcategory]);
-    setShowSubcategoryModal(false);
+  const can = (module) => hasPermission(module, 'create');
+  // Only the chosen category's sub-categories (the server refuses others).
+  const categorySubs = subCategories.filter((sc) => String(sc.category_id ?? sc.categoryId) === String(categoryId));
+  const byName = (a, b) => String(a.name).localeCompare(String(b.name));
+  // A record made in a quick-add popup joins its list and is selected.
+  const created = {
+    category: (c) => {
+      setCategories((list) => [...list, c].sort(byName));
+      setCategoryId(String(c.id));
+      setSubCategoryId('');
+    },
+    subcategory: (sc) => {
+      setSubCategories((list) => [...list, sc]);
+      setCategoryId(String(sc.category_id ?? sc.categoryId));
+      setSubCategoryId(String(sc.id));
+    },
+    brand: (b) => {
+      setBrands((list) => [...list, b].sort(byName));
+      setBrandId(String(b.id));
+    },
+    unit: (u) => {
+      setUnits((list) => [...list, u].sort(byName));
+      setBaseUnitId(String(u.id));
+    },
+  };
+  const quickConfigs = {
+    category: categoryConfig,
+    subcategory: subCategoryConfig(categories),
+    brand: brandConfig,
+    unit: unitConfig,
   };
   const handleStoreCreated = (newStore) => {
     setStores(prevStores => [...prevStores, newStore]);
@@ -121,6 +211,11 @@ const AddProduct = () => {
     if (unitsError) {
       goToStep(1);
       toast.error(unitsError);
+      return;
+    }
+    if (dateErr.manufacturedDate || dateErr.expiryDate) {
+      goToStep(3);
+      toast.error(dateErr.manufacturedDate || dateErr.expiryDate);
       return;
     }
 
@@ -192,9 +287,10 @@ const AddProduct = () => {
         productType: data.productType,
         taxType: data.taxType,
         tax: data.tax,
+        hsnCode: (data.hsnCode || '').trim() || null,
         createdBy: data.createdBy,
-        discountType: data.discountType,
-        discountValue: data.discountValue,
+        discountType: data.discountType || null,
+        discountValue: data.discountType ? data.discountValue : null,
         warranties: data.warranties,
         barcodeSymbology: data.barcodeSymbology,
         sellingType: data.sellingType,
@@ -203,7 +299,8 @@ const AddProduct = () => {
         allowFraction,
         units: unitsPayload(unitRows),
         supplierId: data.supplierId,
-        slug: data.slug
+        slug: data.slug,
+        generateBarcode: generateBarcode && !(data.itemBarcode || '').trim()
       };
       if (data.productType === 'single') {
         productData.sku = data.sku;
@@ -214,32 +311,38 @@ const AddProduct = () => {
         productData.quantityAlert = data.quantityAlert;
       }
       
-      await api.post('/api/products', productData);
+      await api.post('/api/products', productData, { quiet: true });
       toast.success('Product added.');
       navigate('/products');
     } catch (error) {
-      console.error('Error creating product:', error);
-      // Add currentUser-friendly error handling here
+      // The server names the failed rule per field; the picture's message
+      // goes under the picture.
+      if (error?.fields?.image) {
+        setImageError(error.fields.image);
+        goToStep(2);
+      }
+      toast.error(error?.fields?.image || error?.message || 'The product could not be saved. Try again.');
     }
 };
 
-  const toBase64 = (file) => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-  };
-
+  // One picture per product (the server keeps one). It is checked here
+  // with the server's rules, each failed rule with its own message.
   const handleImageUpload = async (e) => {
-    const files = Array.from(e.target.files);
-
+    const input = e.target;
+    const file = input.files?.[0];
+    input.value = ''; // choosing the same file again re-runs the checks
+    if (!file) return;
+    const problem = await checkImageFile(file);
+    if (problem) {
+      setImageError(problem);
+      return;
+    }
     try {
-      const base64Images = await Promise.all(files.map(file => toBase64(file)));
-      setSelectedImages(prev => [...prev, ...base64Images]);
-    } catch (err) {
-      console.error('Image conversion error:', err);
+      const dataUrl = await readAsDataUrl(file);
+      setImageError('');
+      setSelectedImages([dataUrl]);
+    } catch {
+      setImageError('The picture could not be read. Try another file.');
     }
   };
 
@@ -296,17 +399,23 @@ const AddProduct = () => {
                   <label className="block text-sm font-medium text-gray-700 mb-1">
                     Supplier
                   </label>
-                  <button 
-                    type="button" 
-                    onClick={() => setShowSupplierModal(true)}
-                    className="flex items-center text-black text-sm"
-                  >
-                    <PlusCircleIcon className="w-4 h-4 mr-1" />
-                    Add New
-                  </button>
+                  {hasPermission('suppliers', 'create') && (
+                    <button
+                      type="button"
+                      onClick={() => setShowSupplierModal(true)}
+                      className="flex items-center text-black text-sm"
+                      aria-label="Add new supplier"
+                    >
+                      <PlusCircleIcon className="w-4 h-4 mr-1" aria-hidden="true" />
+                      Add New
+                    </button>
+                  )}
                 </div>
-                <select 
-                  name="supplierId" 
+                <select
+                  name="supplierId"
+                  aria-label="Supplier"
+                  value={supplierId}
+                  onChange={(e) => setSupplierId(e.target.value)}
                   className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500"
                 >
                   <option value="">Select supplier</option>
@@ -373,76 +482,47 @@ const AddProduct = () => {
                 </select>
               </div>
               
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-sm font-medium text-gray-700">
-                    Category <span className="text-red-500">*</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/add-category')}
-                    className="flex items-center text-black text-sm"
-                  >
-                    <PlusCircleIcon className="w-4 h-4 mr-1" />
-                    Add New
-                  </button>
-                </div>
-                <select name="categoryId" className="w-full px-3 py-2 border border-gray-600 rounded-lg" required>
-                  <option value="">Select</option>
-                  {categories.map(cat => (
-                    <option key={cat.id} value={cat.id}>{cat.name}</option>
-                  ))}
-                </select>
-              </div>
-              
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Sub Category
-                  </label>
-                  <button 
-                    type="button" 
-                    onClick={() => setShowSubcategoryModal(true)}
-                    className="flex items-center text-black text-sm"
-                  >
-                    <PlusCircleIcon className="w-4 h-4 mr-1" />
-                    Add New
-                  </button>
-                </div>
-                <select 
-                  name="subCategoryId" 
-                  className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500"
-                >
-                  <option value="">Select</option>
-                  {subCategories.map(subCat => (
-                    <option key={subCat.id} value={subCat.id}>{subCat.name}</option>
-                  ))}
-                </select>
-              </div>
-              
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Brand
-                </label>
-                <select name="brandId" className="w-full px-3 py-2 border border-gray-600 rounded-lg">
-                  <option value="">Select</option>
-                  {brands.map(brand => (
-                    <option key={brand.id} value={brand.id}>{brand.name}</option>
-                  ))}
-                </select>
-              </div>
-              
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Unit
-                </label>
-                <select name="unitId" className="w-full px-3 py-2 border border-gray-600 rounded-lg" onChange={(e) => setBaseUnitId(e.target.value)}>
-                  <option value="">Select</option>
-                  {units.map(unit => (
-                    <option key={unit.id} value={unit.id}>{unit.name}</option>
-                  ))}
-                </select>
-              </div>
+              <PickField
+                id="categoryId"
+                label="Category"
+                required
+                value={categoryId}
+                onChange={(v) => {
+                  setCategoryId(v);
+                  setSubCategoryId(''); // sub-categories belong to one category
+                }}
+                items={categories}
+                onAdd={can('categories') ? () => setQuickAdd('category') : null}
+              />
+
+              <PickField
+                id="subCategoryId"
+                label="Sub Category"
+                value={subCategoryId}
+                onChange={setSubCategoryId}
+                items={categorySubs}
+                placeholder={categoryId ? (categorySubs.length ? 'Select' : 'None yet for this category') : 'Choose the category first'}
+                disabled={!categoryId}
+                onAdd={can('categories') ? () => setQuickAdd('subcategory') : null}
+              />
+
+              <PickField
+                id="brandId"
+                label="Brand"
+                value={brandId}
+                onChange={setBrandId}
+                items={brands}
+                onAdd={can('brands') ? () => setQuickAdd('brand') : null}
+              />
+
+              <PickField
+                id="unitId"
+                label="Unit"
+                value={baseUnitId}
+                onChange={setBaseUnitId}
+                items={units}
+                onAdd={can('units') ? () => setQuickAdd('unit') : null}
+              />
               
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -464,13 +544,34 @@ const AddProduct = () => {
                   <input 
                     name="itemBarcode"
                     type="text" 
-                    className="w-full px-3 py-2 border border-gray-600 rounded-l-lg focus:ring-blue-500 focus:border-blue-500"
-                    placeholder="Enter barcode"
+                    className={`w-full px-3 py-2 border border-gray-600 focus:ring-blue-500 focus:border-blue-500 ${canGenerateBarcode ? 'rounded-l-lg' : 'rounded-lg'}`}
+                    placeholder={generateBarcode ? 'Assigned when the product is saved' : 'Enter or scan a barcode'}
+                    maxLength={64}
+                    aria-describedby="itemBarcodeHint"
+                    onInput={(e) => e.currentTarget.value && setGenerateBarcode(false)}
                   />
-                  <button type="button" className="px-4 py-2 bg-primary bg-primary-gradient text-primary-foreground rounded-r-lg hover:brightness-95">
-                    Generate
-                  </button>
+                  {canGenerateBarcode && (
+                    <button
+                      type="button"
+                      className="px-4 py-2 bg-primary bg-primary-gradient text-primary-foreground rounded-r-lg hover:brightness-95"
+                      aria-pressed={generateBarcode}
+                      onClick={(e) => {
+                        const input = e.currentTarget.closest('div').querySelector('input[name="itemBarcode"]');
+                        if (input) input.value = '';
+                        setGenerateBarcode(true);
+                      }}
+                    >
+                      Generate
+                    </button>
+                  )}
                 </div>
+                <p id="itemBarcodeHint" className="mt-1 text-xs text-gray-500">
+                  {generateBarcode
+                    ? 'A new in-store barcode (EAN-13) is given when you save. Type a code to use your own instead.'
+                    : canGenerateBarcode
+                      ? 'Leave empty for no barcode, or press Generate for a new in-store barcode.'
+                      : 'Optional.'}
+                </p>
               </div>
             </div>
             
@@ -626,13 +727,43 @@ const AddProduct = () => {
                     className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500"
                   />
                 </div>
+                <div>
+                  <label htmlFor="hsnCode" className="block text-sm font-medium text-gray-700 mb-1">
+                    HSN code
+                  </label>
+                  <input
+                    id="hsnCode"
+                    name="hsnCode"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={8}
+                    pattern="[0-9]{2,8}"
+                    title="2 to 8 digits, such as 0902 or 61091000."
+                    autoComplete="off"
+                    placeholder="2 to 8 digits, e.g. 0902"
+                    aria-describedby="hsnHint"
+                    className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                  />
+                  <p id="hsnHint" className="mt-1 text-xs text-gray-500">Optional. Printed on GST invoices and used in the HSN summary of GST returns.</p>
+                </div>
                 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
                     Discount Type
                   </label>
-                  <select name="discountType" className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500">
-                    <option value="">Select</option>
+                  <select
+                    name="discountType"
+                    className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                    value={discountType}
+                    onChange={(e) => {
+                      setDiscountType(e.target.value);
+                      if (!e.target.value) {
+                        const v = e.target.form?.elements.namedItem('discountValue');
+                        if (v) v.value = '';
+                      }
+                    }}
+                  >
+                    <option value="">None</option>
                     <option value="Percentage">Percentage</option>
                     <option value="Fixed">Fixed</option>
                   </select>
@@ -642,12 +773,15 @@ const AddProduct = () => {
                   <label className="block text-sm font-medium text-gray-700 mb-1">
                     Discount Value
                   </label>
-                  <input 
+                  <input
                     name="discountValue"
-                    type="number" 
-                    
-                    step="0.01" min="0"className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500"
-                    placeholder="Enter discount"
+                    type="number"
+                    step="0.01" min="0"
+                    max={discountType === 'Percentage' ? 100 : undefined}
+                    disabled={!discountType}
+                    required={!!discountType}
+                    className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-500"
+                    placeholder={discountType === 'Percentage' ? 'Percent off, 0 to 100' : discountType === 'Fixed' ? 'Amount off' : 'No discount'}
                   />
                 </div>
                 
@@ -824,29 +958,37 @@ const AddProduct = () => {
 
           <div data-step="2" className={stepClass(currentStep, 2)}>
             <div className="mb-4">
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Upload Product Images
+              <label htmlFor="productImage" className="block text-sm font-medium text-gray-700 mb-2">
+                Product picture
               </label>
               <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-gray-600 rounded-lg cursor-pointer hover:bg-gray-50">
                 <div className="flex flex-col items-center justify-center pt-5 pb-6">
                   <PlusCircleIcon className="w-8 h-8 text-gray-400" />
                   <p className="text-sm text-gray-500 mt-2">
-                    <span className="font-semibold">Click to upload</span> or drag and drop
+                    <span className="font-semibold">{selectedImages.length ? 'Choose another picture' : 'Click to choose a picture'}</span>
                   </p>
-                  <p className="text-xs text-gray-500">PNG, JPG, GIF up to 10MB</p>
+                  <p className="text-xs text-gray-500">{IMAGE_RULES_TEXT}</p>
                 </div>
-                <input name="productImages"
-                  type="file" 
-                  className="hidden" 
-                  multiple 
+                <input
+                  id="productImage"
+                  type="file"
+                  className="sr-only"
+                  accept={IMAGE_ACCEPT}
+                  aria-invalid={!!imageError}
+                  aria-describedby={imageError ? 'productImageError' : undefined}
                   onChange={handleImageUpload}
                 />
               </label>
+              {imageError && (
+                <p id="productImageError" role="alert" className="mt-2 text-sm text-danger">
+                  {imageError}
+                </p>
+              )}
             </div>
             
             {selectedImages.length > 0 && (
               <div className="mt-6">
-                <h3 className="text-sm font-medium text-gray-700 mb-3">Selected images</h3>
+                <h3 className="text-sm font-medium text-gray-700 mb-3">Selected picture</h3>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
                   {selectedImages.map((img, index) => (
                     <div key={index} className="relative group">
@@ -856,7 +998,9 @@ const AddProduct = () => {
                         className="w-full h-32 object-cover rounded-lg border border-gray-600"
                       />
                       <button 
-                        className="absolute top-1 right-1 p-1 bg-red-500 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
+                        type="button"
+                        aria-label="Remove picture"
+                        className="absolute top-1 right-1 p-1 bg-red-500 text-white rounded-full opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                         onClick={() => removeImage(index)}
                       >
                         <XMarkIcon className="w-4 h-4" />
@@ -931,25 +1075,47 @@ const AddProduct = () => {
               
               {customFields.manufacturer && (
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="manufacturedDate" className="block text-sm font-medium text-gray-700 mb-1">
                     Manufactured Date
                   </label>
-                  <input name="manufacturedDate"
-                    type="date" 
-                    className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                  <input
+                    id="manufacturedDate"
+                    name="manufacturedDate"
+                    type="date"
+                    max={today}
+                    value={dates.manufacturedDate}
+                    onChange={(e) => setDates((d) => ({ ...d, manufacturedDate: e.target.value }))}
+                    aria-invalid={!!dateErr.manufacturedDate}
+                    aria-describedby={dateErr.manufacturedDate ? 'manufacturedDateError' : undefined}
+                    className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500 aria-[invalid=true]:border-danger"
                   />
+                  {dateErr.manufacturedDate && (
+                    <p id="manufacturedDateError" className="mt-1 text-xs text-danger">{dateErr.manufacturedDate}</p>
+                  )}
                 </div>
               )}
               
               {customFields.expiry && (
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="expiryDate" className="block text-sm font-medium text-gray-700 mb-1">
                     Expiry Date
                   </label>
-                  <input name="expiryDate"
-                    type="date" 
-                    className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                  <input
+                    id="expiryDate"
+                    name="expiryDate"
+                    type="date"
+                    min={laterOf(today, customFields.manufacturer ? nextDay(dates.manufacturedDate) : '')}
+                    value={dates.expiryDate}
+                    onChange={(e) => setDates((d) => ({ ...d, expiryDate: e.target.value }))}
+                    aria-invalid={!!dateErr.expiryDate}
+                    aria-describedby={dateErr.expiryDate ? 'expiryDateError' : 'expiryDateHint'}
+                    className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500 aria-[invalid=true]:border-danger"
                   />
+                  {dateErr.expiryDate ? (
+                    <p id="expiryDateError" className="mt-1 text-xs text-danger">{dateErr.expiryDate}</p>
+                  ) : (
+                    <p id="expiryDateHint" className="mt-1 text-xs text-gray-500">After the manufacturing date, and not already passed.</p>
+                  )}
                 </div>
               )}
             </div>
@@ -974,16 +1140,24 @@ const AddProduct = () => {
         onStoreCreated={handleStoreCreated}
       />
 
-      <SubcategoryModal 
-        showModal={showSubcategoryModal}
-        setShowModal={setShowSubcategoryModal}
-        onSubcategoryCreated={handleSubcategoryCreated}
-      />
-      <SupplierModal 
-        showModal={showSupplierModal}
-        setShowModal={setShowSupplierModal}
-        onSupplierCreated={handleSupplierCreated}
-      />
+      {/* Outside the <form>: see QuickAddDialog. */}
+      {quickAdd && (
+        <QuickAddDialog
+          config={quickConfigs[quickAdd]}
+          open
+          onOpenChange={(o) => !o && setQuickAdd(null)}
+          initial={quickAdd === 'subcategory' && categoryId ? { categoryId: String(categoryId) } : undefined}
+          onCreated={created[quickAdd]}
+        />
+      )}
+      {showSupplierModal && (
+        <QuickAddDialog
+          config={supplierConfig}
+          open
+          onOpenChange={(o) => !o && setShowSupplierModal(false)}
+          onCreated={handleSupplierCreated}
+        />
+      )}
     </FormPageLayout>
   );
 };

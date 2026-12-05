@@ -16,7 +16,7 @@ import (
 
 func newCustomer(t *testing.T, l, tok, name string) float64 {
 	t.Helper()
-	r := do(t, rq{method: "POST", host: tenants[l].Host, path: "/api/customers", token: tok, body: map[string]any{"name": name}})
+	r := do(t, rq{method: "POST", host: tenants[l].Host, path: "/api/customers", token: tok, body: map[string]any{"phone": "9800000001", "name": name}})
 	require.Equal(t, 201, r.Code, r.Raw)
 	return r.Body["id"].(float64)
 }

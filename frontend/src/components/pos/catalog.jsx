@@ -1,10 +1,13 @@
 // Shared pieces of the checkout screens (old POS and the new checkout):
 // stock helpers, product tiles, category pills and the "Choose option" sheet.
+import { useId, useMemo, useState } from 'react';
 import { Lock, Plus, Star } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ProductImage } from '@/components/shared/product-image';
 import { formatCurrency } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { choose, dimensionsOf, firstSelection, valueLabel, valueState, variantFor } from '@/lib/variantPicker';
 import { productStock, variantLabel, variantStock, variantsOf } from './stock';
 
 const LOW = 5; // "3 left" from this number down
@@ -100,50 +103,136 @@ export function ProductTile({ product, lockedByOther: locked, onPick, inCart = 0
   );
 }
 
-// VariantSheet: "Choose option" for a product with several variants.
+// VariantSheet: "Choose option" for a product with several variants: one
+// dropdown per dimension (Size, Colour), or one dropdown of every option
+// when the variants have no dimensions (lib/variantPicker). The chosen
+// option's price, SKU, stock and count in the cart show below; Add (or
+// Enter) puts one in the cart.
 export function VariantSheet({ product, lines, onPick, onClose }) {
   return (
     <Dialog open={!!product} onOpenChange={(o) => !o && onClose()}>
       {product && (
         <DialogContent sheet className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Choose option</DialogTitle>
-            <DialogDescription>{product.name}</DialogDescription>
-          </DialogHeader>
-          <ul className="grid gap-2" aria-label="Options">
-            {variantsOf(product).map((v) => {
-              const stock = variantStock(v);
-              const inCart = lines.find((l) => l.variantId === v.id)?.quantity || 0;
-              const full = stock <= 0 || inCart >= stock;
-              return (
-                <li key={v.id}>
-                  <button
-                    type="button"
-                    disabled={full}
-                    onClick={() => {
-                      onPick(product, v);
-                      onClose();
-                    }}
-                    className="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border bg-card px-3 py-2 text-left transition-colors hover:border-primary hover:bg-accent disabled:cursor-not-allowed disabled:opacity-55"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium">{variantLabel(v)}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {v.sku}
-                        {inCart ? ` · ${inCart} in cart` : ''}
-                      </span>
-                    </span>
-                    <span className="flex shrink-0 flex-col items-end gap-1">
-                      <span className="font-semibold tabular-nums">{formatCurrency(v.price)}</span>
-                      {stock <= 0 ? <StockBadge qty={0} /> : <span className="text-xs text-muted-foreground tabular-nums">{stock} in stock</span>}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          <VariantChooser key={product.id} product={product} lines={lines} onPick={onPick} onClose={onClose} />
         </DialogContent>
       )}
     </Dialog>
+  );
+}
+
+const selectCls =
+  'h-12 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-ring/25 sm:h-10 sm:text-sm';
+
+function VariantChooser({ product, lines, onPick, onClose }) {
+  const uid = useId();
+  const variants = variantsOf(product);
+  const inCartOf = (v) => lines.find((l) => l.variantId === v.id)?.quantity || 0;
+  const canAdd = (v) => variantStock(v) > 0 && inCartOf(v) < variantStock(v);
+  const dims = useMemo(() => dimensionsOf(product), [product]);
+  const [selection, setSelection] = useState(() => (dims ? firstSelection(product, dims, canAdd) : {}));
+  const [single, setSingle] = useState(() => String((variants.find(canAdd) || variants[0])?.id ?? ''));
+  const chosen = dims ? variantFor(product, dims, selection) : variants.find((v) => String(v.id) === single) || null;
+  const stock = chosen ? variantStock(chosen) : 0;
+  const inCart = chosen ? inCartOf(chosen) : 0;
+  const addable = !!chosen && canAdd(chosen);
+
+  const add = (e) => {
+    e?.preventDefault();
+    e?.stopPropagation(); // the sheet is a portal: keep a submit inside it
+    if (!addable) return;
+    onPick(product, chosen);
+    onClose();
+  };
+  // Enter on a dropdown adds the chosen option (selects do not submit).
+  const enterAdds = (e) => {
+    if (e.key === 'Enter') add(e);
+  };
+
+  return (
+    <form onSubmit={add} className="grid gap-4">
+      <DialogHeader>
+        <DialogTitle>Choose option</DialogTitle>
+        <DialogDescription>{product.name}</DialogDescription>
+      </DialogHeader>
+      {dims ? (
+        <div className={cn('grid gap-3', dims.length > 1 && 'sm:grid-cols-2')}>
+          {dims.map((d, i) => (
+            <div key={d.key} className="grid gap-1.5">
+              <label htmlFor={`${uid}-${d.key}`} className="text-sm font-medium">
+                {d.label}
+              </label>
+              <select
+                id={`${uid}-${d.key}`}
+                className={selectCls}
+                value={selection[d.key] ?? ''}
+                autoFocus={i === 0}
+                onKeyDown={enterAdds}
+                onChange={(e) => setSelection((cur) => choose(product, dims, cur, d.key, e.target.value, canAdd))}
+              >
+                {d.values.map((x) => {
+                  const state = valueState(product, dims, selection, d.key, x, canAdd);
+                  return (
+                    <option key={x} value={x}>
+                      {valueLabel(d, x)}
+                      {state === 'full' ? ' (out of stock)' : state === 'other' ? ' (other options)' : ''}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="grid gap-1.5">
+          <label htmlFor={`${uid}-option`} className="text-sm font-medium">
+            Option
+          </label>
+          <select id={`${uid}-option`} className={selectCls} value={single} autoFocus onKeyDown={enterAdds} onChange={(e) => setSingle(e.target.value)}>
+            {variants.map((v) => (
+              <option key={v.id} value={v.id} disabled={!canAdd(v)}>
+                {variantLabel(v)} · {formatCurrency(v.price)} · {variantStock(v) > 0 ? `${variantStock(v)} in stock` : 'out of stock'}
+                {inCartOf(v) ? ` · ${inCartOf(v)} in cart` : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/40 px-3 py-2.5" aria-live="polite">
+        {chosen ? (
+          <>
+            <span className="min-w-0">
+              <span className="block truncate font-medium">{variantLabel(chosen)}</span>
+              <span className="block truncate text-xs text-muted-foreground">
+                {chosen.sku}
+                {inCart ? ` · ${inCart} in cart` : ''}
+              </span>
+            </span>
+            <span className="flex shrink-0 flex-col items-end gap-1">
+              <span className="font-semibold tabular-nums">{formatCurrency(chosen.price)}</span>
+              {stock <= 0 ? (
+                <StockBadge qty={0} />
+              ) : inCart >= stock ? (
+                <span className="text-xs text-warning-fg">All {stock} in the cart</span>
+              ) : (
+                <span className="text-xs text-muted-foreground tabular-nums">{stock} in stock</span>
+              )}
+            </span>
+          </>
+        ) : (
+          <span className="text-sm text-muted-foreground">This combination is not sold. Choose another.</span>
+        )}
+      </div>
+
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" className="h-11" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" className="h-11" disabled={!addable}>
+          <Plus className="size-4" aria-hidden="true" /> Add to cart
+        </Button>
+      </div>
+      {variants.length > 0 && !variants.some(canAdd) && <p className="text-sm text-danger-fg">Every option of this product is out of stock here.</p>}
+    </form>
   );
 }

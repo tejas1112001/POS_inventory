@@ -107,7 +107,7 @@ func TestReceiptEmailQueuedWithTheSale(t *testing.T) {
 	require.Equal(t, "walkin@example.test", s.Body["receipt_email"])
 
 	// A customer with an email gets it without typing.
-	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"name": "Meera", "email": "meera@example.test"}})
+	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"phone": "9800000001", "name": "Meera", "email": "meera@example.test"}})
 	require.Equal(t, 201, cu.Code, cu.Raw)
 	body = posSale(store, line(p, 1))
 	body["customerId"] = cu.Body["id"]

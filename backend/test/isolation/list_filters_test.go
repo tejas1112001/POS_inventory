@@ -27,8 +27,11 @@ func TestListSearchAndStatusFilters(t *testing.T) {
 		inactive := fmt.Sprintf("Filter %s Beta", kind)
 		for _, n := range []struct{ name, status string }{{active, "Active"}, {inactive, "Inactive"}} {
 			body := map[string]any{"name": n.name, "status": n.status}
-			if kind == "units" {
+			switch kind {
+			case "units":
 				body["short_name"] = "f"
+			case "customers", "suppliers":
+				body["phone"] = "9800000003"
 			}
 			c := do(t, rq{method: "POST", host: host, path: "/api/" + kind, token: tok, body: body})
 			require.Equal(t, 201, c.Code, "%s: %s", kind, c.Raw)

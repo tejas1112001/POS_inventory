@@ -108,6 +108,9 @@ type productIn struct {
 	AllowFraction *bool `json:"allowFraction"`
 	// H3: the other units; null keeps them, [] removes them.
 	Units *[]unitIn `json:"units"`
+	// GenerateBarcode (create only): give every new variant without a
+	// barcode the next in-store EAN-13 (needs the Barcode labels module).
+	GenerateBarcode bool `json:"generateBarcode"`
 }
 
 var (
@@ -264,6 +267,10 @@ func validate(in productIn) (clean, error) {
 	if c.tax = decPtr(in.Tax); c.tax != nil && (c.tax.IsNegative() || c.tax.GreaterThan(hundred)) {
 		f.add("tax", "tax must be between 0 and 100")
 	}
+	if c.discountType == nil {
+		// No discount ("None"): a value on its own means nothing.
+		in.DiscountValue = money.Dec{}
+	}
 	if c.discountValue = decPtr(in.DiscountValue); c.discountValue != nil {
 		if c.discountValue.IsNegative() {
 			f.add("discountValue", "discountValue must not be negative")
@@ -391,6 +398,9 @@ func validateVariant(f fieldErrs, prefix string, v variantIn) (cleanVariant, err
 		f.add(prefix+".attributes", "attributes are too large")
 	}
 	cv.expiry, cv.manufactured = dateStr(v.ExpiryDate), dateStr(v.ManufacturedDate)
+	if v.ExpiryDate.Valid && v.ManufacturedDate.Valid && !v.ExpiryDate.T.After(v.ManufacturedDate.T) {
+		f.add(prefix+".expiryDate", "The expiry date must be after the manufacturing date.")
+	}
 
 	invs := v.Inventories
 	if len(invs) == 0 && v.StoreID.Valid {

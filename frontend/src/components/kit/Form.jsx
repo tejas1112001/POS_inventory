@@ -1,11 +1,13 @@
 import { useEffect, useId, useState } from 'react';
-import { FormProvider, useForm, useFormContext } from 'react-hook-form';
+import { Controller, FormProvider, useForm, useFormContext } from 'react-hook-form';
 import { ImagePlus, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { InlineAlert, FieldError } from '@/components/feedback/InlineAlert';
 import { useImageSrc } from '@/components/shared/auth-image';
 import { cn } from '@/lib/utils';
+import SearchSelect from './SearchSelect';
+import { checkImageFile, IMAGE_ACCEPT, IMAGE_RULES_TEXT } from '@/lib/imageCheck';
 
 const inputCls =
   'h-11 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-ring/25 aria-[invalid=true]:border-danger sm:h-9 sm:text-sm';
@@ -126,6 +128,38 @@ export function SelectField({ name, label, required, hint, wide, options }) {
   );
 }
 
+// SearchSelectField: a select with a search box, for long lists
+// (options: [{ value, label, keywords? }]).
+export function SearchSelectField({ name, label, required, hint, wide, options, placeholder, searchPlaceholder, emptyText }) {
+  const { control } = useFormContext();
+  return (
+    <Field name={name} label={label} required={required} hint={hint} wide={wide}>
+      {({ id, invalid, describedBy }) => (
+        <Controller
+          name={name}
+          control={control}
+          rules={{ required: required ? `${label} is required.` : false }}
+          render={({ field }) => (
+            <SearchSelect
+              ref={field.ref}
+              id={id}
+              value={field.value}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              options={options}
+              placeholder={placeholder}
+              searchPlaceholder={searchPlaceholder}
+              emptyText={emptyText}
+              invalid={invalid}
+              describedBy={describedBy}
+            />
+          )}
+        />
+      )}
+    </Field>
+  );
+}
+
 export function TextAreaField({ name, label, hint, rows = 3, wide = true }) {
   const { register } = useFormContext();
   return (
@@ -137,25 +171,24 @@ export function TextAreaField({ name, label, hint, rows = 3, wide = true }) {
   );
 }
 
-const MAX_IMAGE = 4 * 1024 * 1024;
-
 // ImageField: the value is undefined (keep), '' (remove) or a data URL (new).
 export function ImageField({ name, label, current }) {
   const { setValue, watch, setError, clearErrors } = useFormContext();
   const value = watch(name);
   const shownCurrent = useImageSrc(value === undefined ? current : null);
   const preview = typeof value === 'string' && value ? value : value === undefined ? shownCurrent : null;
-  const pick = (file) => {
+  // The server's rules (2 MB, 4096 × 4096), each with its own message.
+  const pick = async (file) => {
     if (!file) return;
-    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return setError(name, { message: 'Use a PNG, JPEG or WebP picture.' });
-    if (file.size > MAX_IMAGE) return setError(name, { message: 'The picture can be at most 4 MB.' });
+    const problem = await checkImageFile(file);
+    if (problem) return setError(name, { message: problem });
     clearErrors(name);
     const reader = new FileReader();
     reader.onload = () => setValue(name, reader.result, { shouldDirty: true });
     reader.readAsDataURL(file);
   };
   return (
-    <Field name={name} label={label} wide>
+    <Field name={name} label={label} hint={IMAGE_RULES_TEXT} wide>
       {({ id, describedBy }) => (
         <div className="flex items-center gap-3">
           <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted">
@@ -163,7 +196,17 @@ export function ImageField({ name, label, current }) {
           </div>
           <label htmlFor={id} className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border px-3 text-sm font-medium hover:bg-accent sm:min-h-9">
             {preview ? 'Change picture' : 'Choose picture'}
-            <input id={id} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" aria-describedby={describedBy} onChange={(e) => pick(e.target.files?.[0])} />
+            <input
+              id={id}
+              type="file"
+              accept={IMAGE_ACCEPT}
+              className="sr-only"
+              aria-describedby={describedBy}
+              onChange={(e) => {
+                pick(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
           </label>
           {preview && (
             <Button type="button" variant="ghost" className="min-h-11 sm:min-h-9" onClick={() => setValue(name, '', { shouldDirty: true })}>

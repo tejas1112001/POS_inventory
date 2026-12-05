@@ -108,15 +108,15 @@ func TestMasterDataCRUDAndShapes(t *testing.T) {
 	require.Equal(t, 201, do(t, rq{method: "POST", host: host, path: "/api/brands", token: tok, body: map[string]any{"name": "Acme"}}).Code)
 	s := do(t, rq{method: "POST", host: host, path: "/api/suppliers", token: tok, body: map[string]any{"name": "Wholesale Co", "email": "sales@wholesale.test", "phone": "+91 99999 00000"}})
 	require.Equal(t, 201, s.Code, s.Raw)
-	require.Equal(t, 400, do(t, rq{method: "POST", host: host, path: "/api/suppliers", token: tok, body: map[string]any{"name": "Bad", "email": "not-an-email"}}).Code)
+	require.Equal(t, 400, do(t, rq{method: "POST", host: host, path: "/api/suppliers", token: tok, body: map[string]any{"phone": "9800000002", "name": "Bad", "email": "not-an-email"}}).Code)
 	wh := do(t, rq{method: "POST", host: host, path: "/api/warehouses", token: tok, body: map[string]any{"name": "Back room", "address": "Lane 4", "status": "Active"}})
 	require.Equal(t, 201, wh.Code, wh.Raw)
 	require.Contains(t, names(list(t, get(t, host, "/api/warehouses", tok))), "Back room")
 
 	// Customers: email validated; the walk-in customer cannot be deleted.
-	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"name": "Priya", "email": "priya@example.test", "phone": "98765", "city": "Pune", "country": "India", "address": "", "status": "Active"}})
+	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"name": "Priya", "email": "priya@example.test", "phone": "98765 43210", "city": "Pune", "country": "India", "address": "", "status": "Active"}})
 	require.Equal(t, 201, cu.Code, cu.Raw)
-	require.Equal(t, 400, do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"name": "X", "email": "nope"}}).Code)
+	require.Equal(t, 400, do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"phone": "9800000001", "name": "X", "email": "nope"}}).Code)
 	var walkIn int64
 	require.NoError(t, admin(t).QueryRow(context.Background(), `SELECT default_customer_id FROM `+schema("a")+`.settings`).Scan(&walkIn))
 	require.Equal(t, 409, do(t, rq{method: "DELETE", host: host, path: fmt.Sprintf("/api/customers/%d", walkIn), token: tok}).Code)
@@ -174,7 +174,7 @@ func TestStoresShowcaseAndPublicFiles(t *testing.T) {
 	require.Equal(t, 304, do(t, rq{method: "GET", host: host, path: logo, header: map[string]string{"If-None-Match": etag}}).Code)
 
 	// A customer image is never public, even if someone guesses the URL form.
-	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"name": "Face", "image": pngDataURI(t, color.RGBA{B: 255, A: 255})}})
+	cu := do(t, rq{method: "POST", host: host, path: "/api/customers", token: tok, body: map[string]any{"phone": "9800000001", "name": "Face", "image": pngDataURI(t, color.RGBA{B: 255, A: 255})}})
 	require.Equal(t, 201, cu.Code, cu.Raw)
 	priv := cu.Body["image"].(string)
 	require.Equal(t, 404, do(t, rq{method: "GET", host: host, path: strings.Replace(priv, "/api/files/", "/files/t/", 1)}).Code)
@@ -248,7 +248,11 @@ func TestMasterDataIsolationByID(t *testing.T) {
 		{"/api/categories", "Secret Cat A"}, {"/api/brands", "Secret Brand A"}, {"/api/units", "SecretUnitA"},
 		{"/api/suppliers", "Secret Supplier A"}, {"/api/customers", "Secret Customer A"}, {"/api/warehouses", "Secret WH A"},
 	} {
-		created := do(t, rq{method: "POST", host: tenants["a"].Host, path: e.path, token: aTok, body: map[string]any{"name": e.name}})
+		body := map[string]any{"name": e.name}
+		if e.path == "/api/customers" || e.path == "/api/suppliers" {
+			body["phone"] = "9800000003"
+		}
+		created := do(t, rq{method: "POST", host: tenants["a"].Host, path: e.path, token: aTok, body: body})
 		require.Equal(t, 201, created.Code, e.path+created.Raw)
 		id := created.Body["id"]
 		l := get(t, tenants["c"].Host, e.path, cTok)
@@ -267,7 +271,7 @@ func TestMasterDataIsolationByID(t *testing.T) {
 		require.Contains(t, still.Raw, e.name, "A's row untouched")
 	}
 	// Files: A's private file ID is unknown on C's host.
-	cu := do(t, rq{method: "POST", host: tenants["a"].Host, path: "/api/customers", token: aTok, body: map[string]any{"name": "Img", "image": pngDataURI(t, color.RGBA{R: 1, A: 255})}})
+	cu := do(t, rq{method: "POST", host: tenants["a"].Host, path: "/api/customers", token: aTok, body: map[string]any{"phone": "9800000001", "name": "Img", "image": pngDataURI(t, color.RGBA{R: 1, A: 255})}})
 	require.Equal(t, 201, cu.Code)
 	require.Equal(t, 404, get(t, tenants["c"].Host, cu.Body["image"].(string), cTok).Code)
 }
@@ -283,5 +287,5 @@ func TestBillerSeesStoresButCannotManage(t *testing.T) {
 	require.Equal(t, 403, do(t, rq{method: "POST", host: host, path: "/api/stores", token: btok, body: map[string]any{"name": "Nope"}}).Code)
 	require.Equal(t, 403, do(t, rq{method: "POST", host: host, path: "/api/warehouses", token: btok, body: map[string]any{"name": "Nope"}}).Code)
 	require.Equal(t, 403, get(t, host, "/api/categories", btok).Code, "biller has no categories:view")
-	require.Equal(t, 201, do(t, rq{method: "POST", host: host, path: "/api/customers", token: btok, body: map[string]any{"name": "Walk up"}}).Code, "biller can add customers at POS")
+	require.Equal(t, 201, do(t, rq{method: "POST", host: host, path: "/api/customers", token: btok, body: map[string]any{"phone": "9800000001", "name": "Walk up"}}).Code, "biller can add customers at POS")
 }

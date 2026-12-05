@@ -19,7 +19,7 @@ func jsonID(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
 func createSupplier(t *testing.T, l, tok, name string) float64 {
 	t.Helper()
-	r := do(t, rq{method: "POST", host: tenants[l].Host, path: "/api/suppliers", token: tok, body: map[string]any{"name": name}})
+	r := do(t, rq{method: "POST", host: tenants[l].Host, path: "/api/suppliers", token: tok, body: map[string]any{"phone": "9800000002", "name": name}})
 	require.Equal(t, 201, r.Code, r.Raw)
 	return r.Body["id"].(float64)
 }
