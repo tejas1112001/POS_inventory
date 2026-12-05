@@ -58,6 +58,7 @@ var consoleMatrix = map[string]consoleSpec{
 	"POST /tenants":                         {roles: roles(sa)},
 	"PATCH /tenants/{id}":                   {roles: roles(sa)},
 	"POST /tenants/{id}/slug":               {roles: roles(sa), stepUp: true},
+	"POST /tenants/{id}/business-type":      {roles: roles(sa), stepUp: true}, // industry P1: tenants:edit + step-up
 	"POST /tenants/{id}/provisioning/retry": {roles: roles(sa)},
 	"POST /tenants/{id}/owner-invite":       {roles: roles(sa), stepUp: true},
 	// UI S9: overview, contacts and notes. Reading: tenants:view (all three
