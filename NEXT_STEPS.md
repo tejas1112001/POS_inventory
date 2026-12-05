@@ -1,33 +1,62 @@
-# Next steps after industry Phase 3
+# Next steps
 
-Last updated: 2026-11-21. Phase 3 (pharmacy, items 1–8) is merged into `main` (`aea9af7`). The `industry/phase1` and `industry/phase3` branches are deleted.
+Last updated: 2026-12-05. `main` is at `a8a4c75`, and CI on `main` is green again: PR #36 fixed `TestConsoleRouteMatrix`, which had been red since `4ac6fb9`. The live site runs release `20261205174639-7620896` (the catalog fixes, PR #35).
 
 ## 1. Checks for the owner
 
-- [ ] **Browser check of Phase 3.** The dev database has 9 shops; create a pharmacy shop in the console (or switch one to pharmacy), then follow the "How to check" steps for Industry P3 items 1–8 in `docs/UI_CHECKLIST.md`.
-- [ ] **Questions for the pharmacy.** Answer design §11 in `docs/INDUSTRY_PHASE3_PHARMACY_DESIGN.md`. Several deferred topics below wait on it.
+- [ ] **Catalog fixes (PR #35, live 2026-12-05).** Check by hand on the live test shops:
+  - Add Product: "+ Add New" for category, sub-category, brand, unit and supplier (the new record is selected). Also check Generate barcode, discount "None", picture errors, manufacturing/expiry dates and the HSN field.
+  - Edit Product keeps the HSN code and dates.
+  - New Purchase: "+ Add New" supplier.
+  - Categories, brands and units:
+    - product counts and View
+    - deleting one in use is refused
+    - for a category: "Move and delete"
+  - Units: the UQC dropdown searches by code and name.
+  - Customers and suppliers: the phone rules. The walk-in customer needs no phone, and a shared customer number only warns.
+  - Both checkout screens: "Choose option" offers one dropdown per size or colour. test-clothing has the best products for this.
+- [ ] **Browser check of Phase 3 pharmacy** (items 1–8): the "How to check" steps in `docs/UI_CHECKLIST.md`. The live test-pharmacy shop is seeded.
+- [ ] **Questions for the pharmacy.** `docs/INDUSTRY_PHASE3B_PHARMACY_COMPLIANCE_DESIGN.md`: the points marked (LAW) need the shop's pharmacist or lawyer.
 
-## 2. Deferred in the design
+## 2. Waiting for the owner's go-ahead
 
-Each needs the owner's go-ahead or answers from outside. Source: design §9.
-
-| Topic | Waiting on |
+| Topic | State |
 |---|---|
-| Pack / strip / tablet conversion | Phase 3b (Q8), after the pharmacy answers §11 |
-| MRP control (block sales above MRP, discount rules) | A legal review. MRP is recorded per batch (Phase 3, Q9) and per variant (migration 00032); selling above it is only warned about |
-| Prescriptions, scheduled drugs (H / H1 / X), registers, pharmacist sign-off on dispensing | Answers from the pharmacist and the lawyer (§11, D6) |
-| Drug licence number on the invoice | The same review. A free-text receipt footer works meanwhile |
-| Supplier returns with debit notes | Later (Phase 1 Q2). For now, write off with reason "returned to supplier" |
+| Pharmacy 3b step 2: schedule H / H1 / X drugs, registers, pharmacist role and approval, 8-year retention | Design approved 2026-11-21. Step 1 (strict MRP for every shop) is live since 2026-11-24 (PR #29). Step 2 starts on the owner's word |
+| Drug licence number on the invoice | The same legal review. A free-text receipt footer works meanwhile |
+| Supplier returns with debit notes | Later. For now, write off with reason "returned to supplier" |
 | Transfers of batches between stores | Later (D5) |
-| Reading batch and expiry from 2D (GS1 DataMatrix) pack codes | Q17, answered "later" |
+| Reading batch and expiry from 2D (GS1 DataMatrix) pack codes | Later (Q17) |
+| New checkout screen | Built but off in every shop (`newCheckout`); the old POS is in use |
+| Roadmap Phase 2 (clothing/footwear as its own phase), Phase 4+ (electronics, salon, restaurant, …) | Not started. See `docs/REACTRONPOS_INDUSTRY_FIT_AND_EXPANSION_PLAN.md` §11 |
 
-## 3. Small known issues
+## 3. Live server
 
-- [x] **Stock counts (P3 item 6):** fixed 2026-11-21. A scan of a product counted by batch is refused with 409 `BATCH_REQUIRED` (`details{variantId, productName}`) instead of landing on "No batch"; the page opens "Count a batch" for it.
-- [x] **Expiry report (P3 item 7):** fixed 2026-11-21. CSV too (`?format=csv`: UTF-8 with BOM, formula-safe, no totals row), besides Excel and PDF; the other reports stay Excel and PDF.
-- [x] **Stock counts (P1 item 7):** fixed 2026-11-21. With the module off, the list and a count stay readable (`modules.Module.ReadsWhenOff` names the two GET routes; every change still returns `MODULE_OFF`); the pages show a read-only notice. The nav item stays hidden while the module is off.
+- [ ] **Storage:** pictures and files are on the server's own S3 store (versitygw, interim). Cloudflare R2 comes later, when the owner has the account.
+- [ ] **Server naming:** mintobill.com runs on the old BilMitra layout (`/var/www/bilmitra`, `bilmitra.service`, `bilmitra-ctl`). `migrate-to-mintobill.sh` has not been run, so `backend/deploy/vps/deploy.sh` is used through a copy with the bilmitra paths. Running the migration would let the repo script work as it is.
+- [ ] **Landing site inputs from the owner:**
+  - callback hours
+  - plan prices, limits and the yearly saving
+  - terms and privacy text: once it is in, remove the noindex line for `/terms` and `/privacy` in the nginx `$mintobill_robots` map
+  - whether the "Rolling out" tools and the pharmacy MRP note are still current
+  - social profiles
+- [x] SEO is on since 2026-12-02. The test shops, `/terms` and `/privacy` stay noindex.
 
-## 4. Housekeeping
+## 4. Known issues
 
-- [x] **Dependabot and `go-backend/phase2`:** branches deleted on 2026-11-18. Dependabot opens fresh pull requests on its next run; merge them after a full test run.
-- [x] **Landing branches:** the marketing site was merged into `main` (`d7ab936`); it is not deployed yet. The `landing_dev` / `landing_main` branches can be deleted on the owner's word.
+- [ ] **Phones saved before 2026-12-05:** customers or suppliers with no phone, or one that breaks the new rules, still load. They need a valid phone the next time they are edited.
+- [ ] **Deleted categories, brands or units still on products:** before PR #35, a record that products used could be deleted. Those products then fail to save until they get another category, brand or unit. A read-only count on the live shops would show whether any exist.
+
+## 5. Housekeeping
+
+- [ ] **Dependabot pull requests:**
+  - #32: Postgres 18.6 → 19.0 for `backend/deploy`. This is a major version, so plan it with the server's database cluster.
+  - #33: Go modules
+  - #34: npm, 21 updates
+
+  Merge each after a full test run.
+- [ ] **Merged branches still on GitHub:** `landing_dev`, `landing_main`, `deploy/bilmitra-vps`, `chore/seed-tool`, `feat/strict-mrp`, `landing/pricing-update`, `ui/teal-theme` and one Dependabot branch. Delete them on the owner's word.
+- [ ] **Old files (owner's call):**
+  - `USER_GUIDE.md`, `docs/PRD.md`, `docs/TRD.md`, `docs/ui-audit/` (50 MB) and `.pgdata/` (old Node-era data)
+  - `README.md` still describes the old Node/Mongo stack
+  - `START_APPLICATION.md` is untracked
