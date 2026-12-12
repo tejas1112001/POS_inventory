@@ -29,12 +29,14 @@ const (
 	PurposeCategoryImage = "category_image"
 	PurposeBrandImage    = "brand_image"
 	PurposeSupplierImage = "supplier_image"
+	PurposeCampaignImage = "campaign_image" // a picture in a campaign email (00047)
 )
 
 // PublicPurposes are the only purposes /files/t/ can ever serve, and then
 // only while the owning row allows it (API_CONTRACT §5.1).
 var PublicPurposes = map[string]bool{
 	PurposeTenantLogo: true, PurposeStoreLogo: true, PurposeStoreBanner: true, PurposeProductImage: true,
+	PurposeCampaignImage: true,
 }
 
 // ViewPermission is the permission needed for GET /api/files/{id}.
@@ -42,6 +44,7 @@ var ViewPermission = map[string]string{
 	PurposeTenantLogo: "", PurposeStoreLogo: "stores:view", PurposeStoreBanner: "stores:view",
 	PurposeProductImage: "products:view", PurposeCustomerImage: "customers:view", PurposeUserImage: "users:view",
 	PurposeCategoryImage: "categories:view", PurposeBrandImage: "brands:view", PurposeSupplierImage: "suppliers:view",
+	PurposeCampaignImage: "campaigns:view",
 }
 
 // UploadPermissions lists, per purpose, the permissions that allow POST
@@ -52,6 +55,7 @@ var UploadPermissions = map[string][]string{
 	PurposeCustomerImage: {"customers:create", "customers:edit"}, PurposeUserImage: {"users:create", "users:edit"},
 	PurposeCategoryImage: {"categories:create", "categories:edit"}, PurposeBrandImage: {"brands:create", "brands:edit"},
 	PurposeSupplierImage: {"suppliers:create", "suppliers:edit"},
+	PurposeCampaignImage: {"campaigns:manage"},
 }
 
 // URL returns the URL clients use for a file.
@@ -304,6 +308,10 @@ func publiclyVisible(ctx context.Context, tx tenancy.TenantTx, id uuid.UUID, pur
 		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stores WHERE logo_file_id = $1 AND deleted_at IS NULL)`, id).Scan(&ok)
 	case PurposeStoreBanner:
 		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stores WHERE banner_file_id = $1 AND deleted_at IS NULL)`, id).Scan(&ok)
+	case PurposeCampaignImage:
+		// Uploaded to be shown in emails, which anyone may forward: public
+		// from the start (the upload needs campaigns:manage).
+		ok = true
 	case PurposeProductImage:
 		// Published in at least one live store, product not deleted.
 		err = tx.QueryRow(ctx, `SELECT EXISTS (

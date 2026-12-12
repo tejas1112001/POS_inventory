@@ -43,6 +43,43 @@ export const pages = {
       'Book a free MintoBill demo. We set up your shop, import your products and start your 14-day trial. Already a customer? Find your shop login.',
     crumb: 'Contact',
   },
+  '/partners': {
+    title: 'Partner Program: Earn by Referring Shops | MintoBill',
+    description:
+      'Join the MintoBill partner program. Refer pharmacies, grocery, clothing and other shops to GST billing software and earn on their paid subscriptions.',
+    crumb: 'Partner program',
+  },
+  '/partners/apply': {
+    title: 'Apply to Become a MintoBill Partner',
+    description:
+      'Apply to the MintoBill marketing partner program in two minutes. Tell us about you and the shops you know; our team reviews every application.',
+    crumb: 'Partner application',
+  },
+  // Partner portal: built like the other pages but kept out of search results.
+  '/partners/login': {
+    title: 'Partner Login | MintoBill',
+    description: 'Sign in to your MintoBill partner dashboard to see your referrals, commissions and payouts.',
+    crumb: 'Partner login',
+    noindex: true,
+  },
+  '/partners/forgot': {
+    title: 'Reset Partner Password | MintoBill',
+    description: 'Get a link to choose a new password for your MintoBill partner account, sent to the email address you applied with.',
+    crumb: 'Reset password',
+    noindex: true,
+  },
+  '/partners/set-password': {
+    title: 'Set Your Partner Password | MintoBill',
+    description: 'Choose a password for your MintoBill partner account and open your partner dashboard with your ID and referral link.',
+    crumb: 'Set password',
+    noindex: true,
+  },
+  '/partners/dashboard': {
+    title: 'Partner Dashboard | MintoBill',
+    description: 'Your MintoBill partner dashboard: partner ID, referral link, referred businesses, commissions, payouts and monthly performance.',
+    crumb: 'Partner dashboard',
+    noindex: true,
+  },
 };
 
 export const routes = Object.keys(pages);
@@ -122,6 +159,7 @@ export function headTags(path) {
   const ld = JSON.stringify(structuredData(path)).replace(/</g, '\\u003c');
   return [
     `<title>${esc(p.title)}</title>`,
+    ...(p.noindex ? ['<meta name="robots" content="noindex" />'] : []),
     `<meta name="description" content="${esc(p.description)}" />`,
     `<link rel="canonical" href="${esc(url)}" />`,
     `<meta property="og:type" content="website" />`,

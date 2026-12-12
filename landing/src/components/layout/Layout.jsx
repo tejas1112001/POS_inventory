@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useIdle } from '@/lib/useIdle';
+import { captureReferral } from '@/lib/referral';
 import { CtaBand } from './CtaBand';
 import { Footer } from './Footer';
 import { Header } from './Header';
@@ -16,10 +17,15 @@ const InteractiveLayer = lazy(() =>
  * keyboard focus to <main> so screen readers announce the new page.
  */
 export function Layout() {
-  const { pathname, hash } = useLocation();
+  const { pathname, hash, search } = useLocation();
   const mainRef = useRef(null);
   const firstRender = useRef(true);
   const idle = useIdle();
+
+  // A partner's referral link (?ref=MBP...) is remembered for the demo form.
+  useEffect(() => {
+    if (search) captureReferral(search);
+  }, [search]);
 
   useEffect(() => {
     if (firstRender.current) {
@@ -65,7 +71,7 @@ export function Layout() {
         <Suspense fallback={<div className="bg-night min-h-[60vh]" aria-busy="true" />}>
           <Outlet />
         </Suspense>
-        {pathname !== '/contact' && <CtaBand />}
+        {pathname !== '/contact' && !pathname.startsWith('/partners') && <CtaBand />}
       </main>
       <Footer />
     </div>

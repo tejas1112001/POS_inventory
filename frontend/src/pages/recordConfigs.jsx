@@ -6,7 +6,7 @@ import { Wallet } from 'lucide-react';
 import { formatCurrency } from '@/lib/format';
 import { AuthImage } from '@/components/shared/auth-image';
 import StatusBadge from '@/components/kit/StatusBadge';
-import { ImageField, SelectField, STATUS_OPTIONS, TextAreaField, TextField } from '@/components/kit/Form';
+import { CheckboxField, ImageField, SelectField, STATUS_OPTIONS, TextAreaField, TextField } from '@/components/kit/Form';
 import { GstinField, StateField, UqcField, UqcName } from '@/components/forms/GstFields';
 import PhoneField from '@/components/forms/PhoneField';
 import { api } from '@/services/api';
@@ -155,6 +155,14 @@ const contactFields = (withCity) =>
         <TextField name="email" label="Email" type="email" maxLength={254} autoComplete="off" rules={{ pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: 'Enter a valid email address.' } }} />
         <SelectField name="status" label="Status" options={STATUS_OPTIONS} />
         <TextAreaField name="address" label="Address" rows={2} />
+        {/* Email campaigns: only customers who agreed get offers by email. */}
+        {withCity && (
+          <CheckboxField
+            name="marketingConsent"
+            label="Agrees to receive offers by email"
+            hint={r.unsubscribed && !r.marketingConsent ? 'This customer unsubscribed from your emails. Tick only if they have agreed again.' : 'Tick only if the customer said yes. They can unsubscribe from any email.'}
+          />
+        )}
         {withCity && <TextField name="city" label="City" maxLength={120} />}
         {withCity && <TextField name="country" label="Country" maxLength={120} />}
         {/* M3: GST registration. A buyer with a GSTIN gets B2B invoices. */}
@@ -225,7 +233,7 @@ export const customerConfig = {
   extraActions: (row, navigate) => [{ label: 'Account and dues', icon: Wallet, onSelect: () => navigate(`/customers/${row.id}`) }],
   defaults: (r) => ({
     name: r.name || '', phone: r.phone || '', email: r.email || '', address: r.address || '', city: r.city || '', country: r.country || '', status: r.status || 'Active', image: undefined,
-    ...gstDefaults(r), legalName: r.legalName || '', billingAddress: r.billingAddress || '',
+    ...gstDefaults(r), legalName: r.legalName || '', billingAddress: r.billingAddress || '', marketingConsent: !!r.marketingConsent,
   }),
   // Two customers with one phone number is allowed, after a warning.
   beforeSave: warnSamePhone,
@@ -233,7 +241,7 @@ export const customerConfig = {
     withImage(
       {
         name: trim(v.name), phone: customerMobile(v.phone) || trim(v.phone), email: trim(v.email), address: trim(v.address), city: trim(v.city), country: trim(v.country), status: v.status,
-        ...gstPayload(v), legalName: trim(v.legalName) || '', billingAddress: trim(v.billingAddress) || '',
+        ...gstPayload(v), legalName: trim(v.legalName) || '', billingAddress: trim(v.billingAddress) || '', marketingConsent: !!v.marketingConsent,
       },
       v
     ),

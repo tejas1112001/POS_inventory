@@ -10,7 +10,14 @@ import (
 var sitemapPaths = []string{"/", "/find-my-shop", "/contact", "/terms", "/privacy"}
 
 // spaSitemapPaths are the indexable pages while the React site is served.
-var spaSitemapPaths = []string{"/", "/features", "/industries", "/pricing", "/contact", "/find-my-shop", "/terms", "/privacy"}
+var spaSitemapPaths = []string{"/", "/features", "/industries", "/pricing", "/contact", "/partners", "/partners/apply", "/find-my-shop", "/terms", "/privacy"}
+
+// PortalPage reports whether a React-site path is a partner portal page
+// (sign-in, set password, dashboard): those carry noindex. The partner
+// program page and its application form are public pages.
+func PortalPage(urlPath string) bool {
+	return strings.HasPrefix(urlPath, "/partners/") && urlPath != "/partners/apply"
+}
 
 func (s *Site) sitemap(w http.ResponseWriter, _ *http.Request) {
 	var b strings.Builder

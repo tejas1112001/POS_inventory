@@ -82,6 +82,11 @@ type Deps struct {
 	Metrics    *obs.Metrics
 	Log        *slog.Logger
 	Limits     Limits
+	// Referral, when set, is called after a demo request carrying a
+	// partner's referral code (form field "ref") was delivered, so the
+	// partner program can record it as that partner's lead. Its error is
+	// only logged: the visitor's request already went through.
+	Referral func(ctx context.Context, r Referral) error
 	// SPA is the React marketing site (landing/ build, docs/LANDING_DEPLOYMENT.md).
 	// When set it serves the pages in spaPages and /assets/*, and the Go
 	// templates keep the other pages (terms, privacy, login, find my shop,
@@ -115,7 +120,12 @@ type Site struct {
 
 // spaPages are the routes of the React marketing site (landing/src/App.jsx).
 // Any other path the Go site does not own is a real 404.
-var spaPages = []string{"/", "/features", "/industries", "/pricing", "/contact"}
+var spaPages = []string{"/", "/features", "/industries", "/pricing", "/contact", "/partners", "/partners/*"}
+
+// Referral is a delivered demo request that carried a partner code.
+type Referral struct {
+	Code, Name, Business, Phone, Email, Message string
+}
 
 var pageNames = []string{"find", "find_sent", "contact", "contact_sent", "login", "terms", "privacy", "error"}
 

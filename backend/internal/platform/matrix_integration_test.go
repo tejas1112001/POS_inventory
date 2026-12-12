@@ -120,6 +120,31 @@ var consoleMatrix = map[string]consoleSpec{
 	"POST /tenants/{id}/subscription/cancel":        {roles: roles(sa, ba), stepUp: true},
 	// audit: everyone (own actions or all).
 	"GET /audit": {roles: roles(sa, ba, sup)},
+	// Partner program (docs/PARTNER_PROGRAM.md): partners:view = all three;
+	// manage and payouts = super_admin, billing_admin; step-up for rules,
+	// commission approvals, cancellations and payouts.
+	"GET /partners":                          {roles: roles(sa, ba, sup)},
+	"GET /partners/{pid}":                    {roles: roles(sa, ba, sup)},
+	"POST /partners/{pid}/approve":           {roles: roles(sa, ba)},
+	"POST /partners/{pid}/reject":            {roles: roles(sa, ba)},
+	"POST /partners/{pid}/suspend":           {roles: roles(sa, ba)},
+	"POST /partners/{pid}/reactivate":        {roles: roles(sa, ba)},
+	"POST /partners/{pid}/setup-link":        {roles: roles(sa, ba)},
+	"PUT /partners/{pid}/rule":               {roles: roles(sa, ba), stepUp: true},
+	"GET /partner-leads":                     {roles: roles(sa, ba, sup)},
+	"PATCH /partner-leads/{lid}":             {roles: roles(sa, ba)},
+	"POST /partner-leads/{lid}/link":         {roles: roles(sa, ba)},
+	"GET /partner-rules":                     {roles: roles(sa, ba, sup)},
+	"POST /partner-rules":                    {roles: roles(sa, ba), stepUp: true},
+	"PATCH /partner-rules/{rid}":             {roles: roles(sa, ba), stepUp: true},
+	"GET /partner-commissions":               {roles: roles(sa, ba, sup)},
+	"POST /partner-commissions/sync":         {roles: roles(sa, ba)},
+	"POST /partner-commissions/approve":      {roles: roles(sa, ba), stepUp: true},
+	"POST /partner-commissions/{cid}/cancel": {roles: roles(sa, ba), stepUp: true},
+	"POST /partner-commissions/{cid}/refund": {roles: roles(sa, ba), stepUp: true},
+	"GET /partner-payouts":                   {roles: roles(sa, ba, sup)},
+	"POST /partner-payouts":                  {roles: roles(sa, ba), stepUp: true},
+	"GET /partner-report":                    {roles: roles(sa, ba, sup)},
 }
 
 // consoleRoutes walks the console router as mounted in posd.

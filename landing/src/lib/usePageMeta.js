@@ -37,6 +37,10 @@ export function usePageMeta(path) {
     meta('property', 'og:image', ORIGIN + OG_IMAGE.path);
     meta('name', 'twitter:title', p.title);
     meta('name', 'twitter:description', p.description);
+    // Portal pages carry noindex; other pages none.
+    const robots = document.head.querySelector('meta[name="robots"]');
+    if (p.noindex) meta('name', 'robots', 'noindex');
+    else robots?.remove();
     setTag('link[rel="canonical"]', { tag: 'link', attrs: { rel: 'canonical' } }, 'href', url);
   }, [path]);
 }

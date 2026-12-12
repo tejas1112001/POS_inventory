@@ -17,6 +17,8 @@ const columns = [
     links: [
       { to: '/contact#demo', label: 'Book a demo' },
       { to: '/contact#find-shop', label: 'Find my shop' },
+      { to: '/partners', label: 'Partner program' },
+      { to: '/partners/login', label: 'Partner login' },
     ],
   },
   {

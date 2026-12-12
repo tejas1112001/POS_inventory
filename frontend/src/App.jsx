@@ -30,6 +30,9 @@ import SalesReturn from './pages/SalesReturn';
 import ReturnDetail from './pages/ReturnDetail';
 import AddSalesReturn from './pages/AddSalesReturn';
 import Customers from './pages/Customers';
+import Campaigns from './pages/Campaigns';
+import CampaignPage from './pages/CampaignDetail';
+import Unsubscribe from './pages/Unsubscribe';
 import CustomerAccount from './pages/CustomerAccount';
 import CustomerStatement from './pages/CustomerStatement';
 import Users from './pages/Users';
@@ -93,6 +96,8 @@ function AppRoutes() {
       <Route path="/login" element={<SignIn />} />
       <Route path="/signin" element={<SignInRedirect />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
+      {/* A customer's unsubscribe link from a campaign email (public). */}
+      <Route path="/unsubscribe" element={<Unsubscribe />} />
       <Route path="/reset-password" element={<SetPassword purpose="reset" />} />
       <Route path="/accept-invite" element={<SetPassword purpose="invite" />} />
       <Route path="/dashboard" element={<ProtectedLayout module="dashboard"><Dashboard /></ProtectedLayout>} />
@@ -129,6 +134,8 @@ function AppRoutes() {
       <Route path="/purchase-report" element={<ProtectedLayout module="purchases" action="view"><PurchaseReport /></ProtectedLayout>} />
       <Route path="/reports" element={<Navigate to="/sales-report" replace />} />
       <Route path="/customer-due-report" element={<ProtectedLayout module="reports" action="view"><CustomerDueReport /></ProtectedLayout>} />
+      <Route path="/campaigns" element={<ProtectedLayout module="campaigns" action="view"><Campaigns /></ProtectedLayout>} />
+      <Route path="/campaigns/:id" element={<ProtectedLayout module="campaigns" action="view"><CampaignPage /></ProtectedLayout>} />
       <Route path="/customers" element={<ProtectedLayout module="customers" action="view"><Customers /></ProtectedLayout>} />
       <Route path="/customers/:id" element={<ProtectedLayout module="customers" action="view"><CustomerAccount /></ProtectedLayout>} />
       {/* Printable: no sidebar or top bar. */}

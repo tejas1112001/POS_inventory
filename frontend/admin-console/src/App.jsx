@@ -9,6 +9,8 @@ import TenantDetail from './pages/TenantDetail';
 import Plans from './pages/Plans';
 import Billing from './pages/Billing';
 import Audit from './pages/Audit';
+import Partners from './pages/Partners';
+import PartnerDetail from './pages/PartnerDetail';
 import { TENANT_TABS } from './pages/tenantTabs';
 import ErrorBoundary from './components/ErrorBoundary';
 import Toaster from '../../shared/toast/Toaster';
@@ -24,6 +26,8 @@ function Routed() {
         <Route path="/tenants/:id" element={<TenantDetail extraTabs={TENANT_TABS} />} />
         <Route path="/plans" element={<Plans />} />
         <Route path="/billing" element={<Billing />} />
+        <Route path="/partners" element={<Partners />} />
+        <Route path="/partners/:id" element={<PartnerDetail />} />
         <Route path="/audit" element={<Audit />} />
         <Route path="/platform-users" element={<PlatformUsers />} />
         <Route path="*" element={<Navigate to="/tenants" replace />} />

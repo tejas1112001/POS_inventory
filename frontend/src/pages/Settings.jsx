@@ -1,5 +1,6 @@
 import TabBar from '@/components/kit/TabBar';
 import React, { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Palette, Check, Moon, Sun } from 'lucide-react';
 import ShopSettings from '@/components/settings/ShopSettings';
 import EmailSettings from '@/components/settings/EmailSettings';
@@ -29,7 +30,9 @@ export default function Settings() {
     hasPermission('settings', 'view') && hasModule('batch_expiry') && { key: 'batches', label: 'Batches' },
     { key: 'appearance', label: 'Appearance' },
   ].filter(Boolean);
-  const [tab, setTab] = useState(tabs[0].key);
+  // ?tab=email opens a tab directly (the campaigns page links there).
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState(() => (tabs.some((t) => t.key === params.get('tab')) ? params.get('tab') : tabs[0].key));
 
   return (
     <div className="flex h-full flex-col gap-3">

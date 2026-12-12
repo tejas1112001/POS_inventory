@@ -112,6 +112,10 @@ var Catalog = []Permission{
 	{"batches", "recall", "Recall batches and lift recalls"},                               // P10 (owner, admin)
 	{"sales_returns", "override_policy", "Override the return policy (with a reason)"},     // P5 (owner, admin)
 	{"customers", "store_credit", "Adjust customer store credit"},                          // P6, owner only
+	// Email campaigns (docs/EMAIL_CAMPAIGNS.md): owner and admin.
+	{"campaigns", "view", "View email campaigns"},
+	{"campaigns", "manage", "Create email campaigns and templates"},
+	{"campaigns", "send", "Send and schedule email campaigns"},
 }
 
 // ownerOnlyKeys are single permissions the admin system role does not get

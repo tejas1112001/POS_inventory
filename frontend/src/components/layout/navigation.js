@@ -11,6 +11,7 @@ import {
   FileText,
   Globe,
   LayoutDashboard,
+  Mail,
   Package,
   ReceiptText,
   RotateCcw,
@@ -59,6 +60,7 @@ export const NAV = [
     items: [
       { label: 'Customers', path: '/customers', icon: Users, perm: ['customers', 'view'], also: ['/add-customer'] },
       { label: 'Suppliers', path: '/suppliers', icon: Building2, perm: ['suppliers', 'view'], also: ['/add-supplier'] },
+      { label: 'Email campaigns', path: '/campaigns', icon: Mail, perm: ['campaigns', 'view'] },
     ],
   },
   {
@@ -134,6 +136,7 @@ export const TITLES = {
   '/suppliers': 'Suppliers',
   '/add-supplier': 'Add supplier',
   '/customers': 'Customers',
+  '/campaigns': 'Email campaigns',
   '/add-customer': 'Add customer',
   '/users': 'Users',
   '/billers': 'Users',

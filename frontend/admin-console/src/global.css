@@ -238,6 +238,12 @@ p {
   gap: 12px;
 }
 
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -661,6 +667,12 @@ dl.facts dd {
   margin: 0;
   color: var(--heading);
   font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* Multi-line user text (partner applications). */
+.pre-wrap {
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 

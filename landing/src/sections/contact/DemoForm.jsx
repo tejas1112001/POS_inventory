@@ -4,6 +4,7 @@ import { bizTypes } from '@/content/site';
 import { countries, defaultCountry } from '@/content/countries';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/Button';
+import { savedReferral } from '@/lib/referral';
 
 const OTHER = 'Other';
 const empty = { name: '', shop: '', country: defaultCountry.iso, phone: '', email: '', city: '', biz: bizTypes[0], bizOther: '' };
@@ -146,6 +147,9 @@ export function DemoForm() {
         message: [city && `City: ${city}`, `Sells: ${sells}`].filter(Boolean).join('\n'),
         website: trapRef.current?.value ?? '',
       });
+      // A partner's referral code, when the visitor came through a partner link.
+      const ref = savedReferral();
+      if (ref) body.set('ref', ref);
       const res = await fetch('/contact', {
         method: 'POST',
         headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },

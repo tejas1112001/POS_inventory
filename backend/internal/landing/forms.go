@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -281,6 +282,7 @@ func (s *Site) contactSent(w http.ResponseWriter, r *http.Request) {
 
 type contactInput struct {
 	topic, name, email, business, phone, message string
+	ref                                          string // partner referral code (MBP + 6), or ""
 }
 
 func (c contactInput) values() map[string]string {
@@ -313,6 +315,9 @@ func validIndianMobile(p string) bool {
 	return len(n) == 10 && n[0] >= '6' && strings.Count(n, "+") == 0
 }
 
+// refPattern is a partner code (internal/partners.ValidCode).
+var refPattern = regexp.MustCompile(`^MBP[0-9A-Z]{6}$`)
+
 func readContact(vals url.Values) (contactInput, map[string]string) {
 	errs := map[string]string{}
 	var c contactInput
@@ -334,6 +339,9 @@ func readContact(vals url.Values) (contactInput, map[string]string) {
 		errs["phone"] = "Use digits, spaces and + - ( ) only."
 	} else if !validIndianMobile(c.phone) {
 		errs["phone"] = "Enter a 10-digit mobile number, like 98xxxxxxxx."
+	}
+	if ref := strings.ToUpper(strings.TrimSpace(vals.Get("ref"))); refPattern.MatchString(ref) {
+		c.ref = ref // anything else is ignored: the request itself is still sent
 	}
 	c.message = strings.TrimSpace(strings.ReplaceAll(vals.Get("message"), "\r\n", "\n"))
 	msgOK := utf8.ValidString(c.message)
@@ -453,6 +461,12 @@ func (s *Site) contactSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.LoggerFrom(r.Context()).InfoContext(r.Context(), "contact request delivered", slog.String("topic", in.topic))
+	if in.ref != "" && in.topic == "demo" && s.d.Referral != nil {
+		if err := s.d.Referral(r.Context(), Referral{Code: in.ref, Name: in.name, Business: in.business, Phone: in.phone,
+			Email: in.email, Message: in.message}); err != nil {
+			httpx.LoggerFrom(r.Context()).ErrorContext(r.Context(), "partner referral not recorded", slog.Any("err", err))
+		}
+	}
 	sent()
 }
 

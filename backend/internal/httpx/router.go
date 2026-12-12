@@ -38,6 +38,9 @@ type RouterDeps struct {
 	// answers every other path there.
 	Apex         func(r chi.Router)
 	ApexNotFound http.Handler
+	// ApexAPI registers /api/* on the main address (the partner portal);
+	// nil: every /api path there is a JSON 404.
+	ApexAPI func(r chi.Router)
 }
 
 // NewRouter builds the root handler:
@@ -61,7 +64,7 @@ func NewRouter(d RouterDeps) http.Handler {
 	}
 	// The Super Admin console is never listed by search engines.
 	platform := Noindex(hostRouter(d, d.Platform, d.AdminSPA, nil))
-	apex := hostRouter(d, nil, d.ApexNotFound, d.Apex)
+	apex := hostRouter(d, d.ApexAPI, d.ApexNotFound, d.Apex)
 
 	root.Group(func(r chi.Router) {
 		r.Use(RejectUnknownHost)

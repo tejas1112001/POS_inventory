@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { Building2, CreditCard, Layers, LogOut, Menu, ScrollText, ShieldCheck, X } from 'lucide-react';
+import { Building2, CreditCard, Handshake, Layers, LogOut, Menu, ScrollText, ShieldCheck, X } from 'lucide-react';
 import ErrorBoundary from './ErrorBoundary';
 import { ThemeToggle } from './ui';
 import { useSession } from '../session';
@@ -13,6 +13,7 @@ const NAV = [
   { to: '/tenants', label: 'Tenants', icon: Building2, perm: 'tenants:view' },
   { to: '/plans', label: 'Plans', icon: Layers, perm: ['plans:manage', 'billing:view'] },
   { to: '/billing', label: 'Billing', icon: CreditCard, perm: 'billing:view' },
+  { to: '/partners', label: 'Partners', icon: Handshake, perm: 'partners:view' },
   { to: '/audit', label: 'Audit log', icon: ScrollText, perm: ['audit:view_all', 'audit:view_own'] },
   { to: '/platform-users', label: 'Platform users', icon: ShieldCheck, perm: 'platform_users:manage' },
 ];

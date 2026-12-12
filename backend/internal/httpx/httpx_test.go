@@ -528,3 +528,24 @@ func TestLoggerFromDefault(t *testing.T) {
 	require.Nil(t, Info(context.Background()))
 	Info(context.Background()).Set(func(*RequestInfo) {}) // nil-safe
 }
+
+// The apex host serves the landing site's own API (the partner program)
+// under /api; the tenant and console APIs stay off it.
+func TestApexAPI(t *testing.T) {
+	h := newHarness(t, func(d *RouterDeps) {
+		d.ApexAPI = func(r chi.Router) {
+			r.Get("/partners/ping", func(w http.ResponseWriter, _ *http.Request) {
+				WriteJSON(w, http.StatusOK, map[string]string{"ok": "apex"})
+			})
+		}
+	})
+	if rec := h.do(t, "GET", "pos.test", "/api/partners/ping", nil, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "apex") {
+		t.Fatalf("apex api: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := h.do(t, "GET", "acme.pos.test", "/api/partners/ping", nil, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("tenant host must not serve the apex api: %d", rec.Code)
+	}
+	if rec := h.do(t, "GET", "pos.test", "/api/echo", nil, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("apex must not serve tenant routes: %d", rec.Code)
+	}
+}

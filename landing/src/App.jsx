@@ -9,6 +9,12 @@ const Industries = lazy(() => import('@/pages/Industries'));
 const Pricing = lazy(() => import('@/pages/Pricing'));
 const Contact = lazy(() => import('@/pages/Contact'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
+const Partners = lazy(() => import('@/pages/Partners'));
+const PartnerApply = lazy(() => import('@/pages/PartnerApply'));
+const PartnerLogin = lazy(() => import('@/pages/PartnerLogin'));
+const PartnerForgot = lazy(() => import('@/pages/PartnerForgot'));
+const PartnerSetPassword = lazy(() => import('@/pages/PartnerSetPassword'));
+const PartnerDashboard = lazy(() => import('@/pages/PartnerDashboard'));
 
 export default function App() {
   return (
@@ -19,6 +25,12 @@ export default function App() {
         <Route path="industries" element={<Industries />} />
         <Route path="pricing" element={<Pricing />} />
         <Route path="contact" element={<Contact />} />
+        <Route path="partners" element={<Partners />} />
+        <Route path="partners/apply" element={<PartnerApply />} />
+        <Route path="partners/login" element={<PartnerLogin />} />
+        <Route path="partners/forgot" element={<PartnerForgot />} />
+        <Route path="partners/set-password" element={<PartnerSetPassword />} />
+        <Route path="partners/dashboard" element={<PartnerDashboard />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

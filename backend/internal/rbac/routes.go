@@ -69,6 +69,8 @@ var AllowReadOnlyList = map[string]bool{
 	"POST /api/auth/invite/accept":   true,
 	// Billing (C-21): a read-only tenant can still pay to come back.
 	"POST /api/billing/checkout": true,
+	// A customer can always stop a shop's marketing email (email campaigns).
+	"POST /api/public/unsubscribe": true,
 }
 
 // Guard builds the middleware for a requirement.

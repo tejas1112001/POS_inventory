@@ -28,7 +28,32 @@ type HTTP struct {
 	metrics   *obs.Metrics
 	scheme    string
 	webhook   http.Handler
+	modules   []ConsoleModule
 }
+
+// ConsoleGuard gives a console module the console's access checks.
+type ConsoleGuard struct {
+	// Need allows the request when the signed-in user's role holds perm.
+	Need func(perm string) func(http.Handler) http.Handler
+	// StepUp asks for a fresh authenticator code (unless MFA is off).
+	StepUp func(http.Handler) http.Handler
+}
+
+// ConsoleModule is an extra part of the console API (such as the partner
+// program), mounted with the signed-in routes.
+type ConsoleModule interface {
+	MountConsole(r chi.Router, g ConsoleGuard)
+}
+
+// AddModule mounts m with the signed-in console routes. Call before Mount.
+func (h *HTTP) AddModule(m ConsoleModule) { h.modules = append(h.modules, m) }
+
+// ActorFrom returns the signed-in console user of a request (zero outside
+// the signed-in routes).
+func ActorFrom(ctx context.Context) Actor { return actorFrom(ctx) }
+
+// MetaOf returns the request metadata used in audit rows.
+func (h *HTTP) MetaOf(r *http.Request) Meta { return h.meta(r) }
 
 // WebhookBodyLimit caps a billing webhook body (BILLING_DESIGN §4: 256 KiB).
 const WebhookBodyLimit = 256 << 10
@@ -119,6 +144,10 @@ func (h *HTTP) mountConsole(r chi.Router) {
 		h.mountBilling(p)
 		h.mountExports(p)
 		h.mountDeletion(p)
+		g := ConsoleGuard{Need: h.need, StepUp: h.stepUpRequired}
+		for _, m := range h.modules {
+			m.MountConsole(p, g)
+		}
 	})
 }
 

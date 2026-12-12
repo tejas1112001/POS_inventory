@@ -171,6 +171,26 @@ export function TextAreaField({ name, label, hint, rows = 3, wide = true }) {
   );
 }
 
+// CheckboxField: one tick box with its label beside it and a hint under.
+export function CheckboxField({ name, label, hint, wide = true }) {
+  const { register } = useFormContext();
+  const uid = useId();
+  const id = `f-${name}-${uid}`;
+  return (
+    <div className={cn('grid content-start gap-1', wide && 'sm:col-span-2')}>
+      <label htmlFor={id} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium sm:min-h-9">
+        <input id={id} type="checkbox" className="size-4 accent-primary" aria-describedby={hint ? `${id}-hint` : undefined} {...register(name)} />
+        {label}
+      </label>
+      {hint && (
+        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+}
+
 // ImageField: the value is undefined (keep), '' (remove) or a data URL (new).
 export function ImageField({ name, label, current }) {
   const { setValue, watch, setError, clearErrors } = useFormContext();

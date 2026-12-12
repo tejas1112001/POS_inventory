@@ -30,6 +30,7 @@ import (
 	"github.com/tejas1112001/POS_inventory/backend/internal/billing"
 	"github.com/tejas1112001/POS_inventory/backend/internal/config"
 	"github.com/tejas1112001/POS_inventory/backend/internal/httpx"
+	"github.com/tejas1112001/POS_inventory/backend/internal/partners"
 	"github.com/tejas1112001/POS_inventory/backend/internal/platform"
 	"github.com/tejas1112001/POS_inventory/backend/internal/provisioning"
 	"github.com/tejas1112001/POS_inventory/backend/internal/secrets"
@@ -170,6 +171,8 @@ func newEnvWith(t *testing.T, mod func(*platform.Config)) *env {
 	e.svc = svc
 	n := httpx.Network{BaseDomain: "pos.test"}
 	ph := platform.NewHTTP(svc, n, nil, nil, "http")
+	ph.AddModule(partners.NewHTTP(partners.NewService(partners.Config{Sessions: e.sessions, Hasher: security.NewHasher(fast, 2),
+		BaseDomain: "pos.test", Now: e.clock}), n, nil))
 	e.ph = ph
 	e.h = httpx.NewRouter(httpx.RouterDeps{
 		Logger: slog.New(slog.DiscardHandler), Network: n, Health: httpx.NewHealth(time.Second), RequestTimeout: 10 * time.Second,

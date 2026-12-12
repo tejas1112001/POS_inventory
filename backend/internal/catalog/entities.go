@@ -457,6 +457,10 @@ type customerJSON struct {
 	taxOut
 	LegalName      *string `json:"legalName"`
 	BillingAddress *string `json:"billingAddress"`
+	// Email campaigns (00047): the customer agreed to offers by email,
+	// and whether they have since unsubscribed from an email.
+	MarketingConsent bool `json:"marketingConsent"`
+	Unsubscribed     bool `json:"unsubscribed"`
 	stamp
 	imageID *uuid.UUID
 }
@@ -474,13 +478,15 @@ type customerIn struct {
 	taxIn
 	LegalName      *string `json:"legalName"`
 	BillingAddress *string `json:"billingAddress"`
+	// Agrees to receive offers by email; missing keeps.
+	MarketingConsent *bool `json:"marketingConsent"`
 	ignored
 }
 
 const (
 	qCusCols = `x.id, x.name, coalesce(x.email::text, ''), coalesce(x.phone, ''), coalesce(x.address, ''), coalesce(x.city, ''), coalesce(x.country, ''), x.image_file_id, x.status, x.created_by, coalesce(u.name, 'Unknown'), x.created_at, x.updated_at,
 		x.credit_limit, (SELECT coalesce(sum(s.due), 0) FROM sales s WHERE s.customer_id = x.id AND s.status <> 'Void' AND s.due > 0),
-		x.gstin, x.state_code, x.legal_name, x.billing_address`
+		x.gstin, x.state_code, x.legal_name, x.billing_address, x.marketing_consent, x.unsubscribed_at IS NOT NULL`
 	qCusCount = `SELECT count(*) FROM customers WHERE deleted_at IS NULL AND ($1 = '' OR name ILIKE $1 OR phone ILIKE $1 OR email::text ILIKE $1) AND ($2 = '' OR status = $2)`
 	qCusList  = `SELECT ` + qCusCols + ` FROM customers x LEFT JOIN users u ON u.id = x.created_by
 		WHERE x.deleted_at IS NULL AND ($3 = '' OR x.name ILIKE $3 OR x.phone ILIKE $3 OR x.email::text ILIKE $3) AND ($4 = '' OR x.status = $4)
@@ -495,6 +501,10 @@ const (
 		WHERE id = $1 RETURNING *) SELECT ` + qCusCols + ` FROM x LEFT JOIN users u ON u.id = x.created_by`
 	qCusDelete = `UPDATE customers SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL
 		AND id IS DISTINCT FROM (SELECT default_customer_id FROM settings WHERE id = 1)`
+	// A consent change is dated; giving it again clears an unsubscribe.
+	qCusConsent = `WITH x AS (UPDATE customers SET marketing_consent = $2, marketing_consent_at = now(),
+		unsubscribed_at = CASE WHEN $2 THEN NULL ELSE unsubscribed_at END, updated_at = now()
+		WHERE id = $1 AND marketing_consent IS DISTINCT FROM $2 RETURNING *) SELECT ` + qCusCols + ` FROM x LEFT JOIN users u ON u.id = x.created_by`
 	qCusTax = `WITH x AS (UPDATE customers SET gstin = $2, state_code = $3, legal_name = $4, billing_address = $5, updated_at = now()
 		WHERE id = $1 RETURNING *) SELECT ` + qCusCols + ` FROM x LEFT JOIN users u ON u.id = x.created_by`
 )
@@ -520,10 +530,23 @@ func setCustomerTax(ctx context.Context, tx tenancy.TenantTx, in customerIn, cur
 	return scanCustomer(tx.QueryRow(ctx, qCusTax, cur.ID, t.GSTIN, t.StateCode, ptr(legal), ptr(billing)))
 }
 
+// setCustomerConsent applies a request's marketing consent, if it names
+// one and it changes. The walk-in customer is no one in particular.
+func setCustomerConsent(ctx context.Context, tx tenancy.TenantTx, in customerIn, cur customerJSON, walkIn bool) (customerJSON, error) {
+	if in.MarketingConsent == nil || *in.MarketingConsent == cur.MarketingConsent {
+		return cur, nil
+	}
+	if walkIn && *in.MarketingConsent {
+		return cur, apperr.Invalid("marketingConsent", "The walk-in customer cannot receive offers by email.")
+	}
+	return scanCustomer(tx.QueryRow(ctx, qCusConsent, cur.ID, *in.MarketingConsent))
+}
+
 func scanCustomer(row pgx.Row) (customerJSON, error) {
 	var x customerJSON
 	err := row.Scan(&x.ID, &x.Name, &x.Email, &x.Phone, &x.Address, &x.City, &x.Country, &x.imageID, &x.Status, &x.CreatedBy, &x.CreatedByName,
-		&x.CreatedAt, &x.UpdatedAt, &x.CreditLimit, &x.Due, &x.GSTIN, &x.StateCode, &x.LegalName, &x.BillingAddress)
+		&x.CreatedAt, &x.UpdatedAt, &x.CreditLimit, &x.Due, &x.GSTIN, &x.StateCode, &x.LegalName, &x.BillingAddress,
+		&x.MarketingConsent, &x.Unsubscribed)
 	x.Image = files.URLPtr(x.imageID, files.PurposeCustomerImage)
 	return x, err
 }
@@ -647,7 +670,10 @@ func (a *API) createCustomer(w http.ResponseWriter, r *http.Request) {
 			nullIfEmpty(in.Address), nullIfEmpty(in.City), nullIfEmpty(in.Country), img, in.Status, uid)); err != nil {
 			return err
 		}
-		out, err = setCustomerTax(r.Context(), tx, in, out)
+		if out, err = setCustomerTax(r.Context(), tx, in, out); err != nil {
+			return err
+		}
+		out, err = setCustomerConsent(r.Context(), tx, in, out, false)
 		return err
 	})
 	ch.Done(r.Context(), err)
@@ -702,7 +728,10 @@ func (a *API) updateCustomer(w http.ResponseWriter, r *http.Request) {
 			nullIfEmpty(in.Address), nullIfEmpty(in.City), nullIfEmpty(in.Country), img, in.Status)); err != nil {
 			return err
 		}
-		out, err = setCustomerTax(r.Context(), tx, in, out)
+		if out, err = setCustomerTax(r.Context(), tx, in, out); err != nil {
+			return err
+		}
+		out, err = setCustomerConsent(r.Context(), tx, in, out, walkIn)
 		return err
 	})
 	ch.Done(r.Context(), err)

@@ -92,6 +92,16 @@ const STATUS_KIND = {
   failed: 'danger',
   deleted: 'muted',
   expired: 'muted',
+  // Partner program.
+  approved: 'ok',
+  pending: 'warn',
+  rejected: 'danger',
+  subscribed: 'ok',
+  trial: 'ok',
+  contacted: 'warn',
+  demo_scheduled: 'warn',
+  demo_done: 'warn',
+  lost: 'muted',
 };
 
 export function StatusBadge({ status }) {

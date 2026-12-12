@@ -30,15 +30,22 @@ const (
 	PermAuditViewAll       = "audit:view_all"
 	PermAuditViewOwn       = "audit:view_own"
 	PermPlatformUsersAdmin = "platform_users:manage"
+	// Marketing partner program (docs/PARTNER_PROGRAM.md): view = all
+	// roles; manage (applications, leads, linking shops) and payouts
+	// (commission rules, approvals, payouts) = super_admin, billing_admin.
+	PermPartnersView    = "partners:view"
+	PermPartnersManage  = "partners:manage"
+	PermPartnersPayouts = "partners:payouts"
 )
 
 var rolePerms = map[string]map[string]bool{
 	RoleSuperAdmin: set(PermTenantsView, PermTenantsCreate, PermTenantsEdit, PermTenantsSuspend, PermTenantsDelete,
 		PermImpersonateRO, PermImpersonateRW, PermTenantsExport, PermTenantsOverride, PermPlansManage, PermBillingView, PermBillingManage,
-		PermNotificationsSend, PermMigrationsView, PermMigrationsRun, PermAuditViewAll, PermAuditViewOwn, PermPlatformUsersAdmin),
+		PermNotificationsSend, PermMigrationsView, PermMigrationsRun, PermAuditViewAll, PermAuditViewOwn, PermPlatformUsersAdmin,
+		PermPartnersView, PermPartnersManage, PermPartnersPayouts),
 	RoleBillingAdmin: set(PermTenantsView, PermTenantsSuspend, PermPlansManage, PermBillingView, PermBillingManage,
-		PermNotificationsSend, PermAuditViewOwn),
-	RoleSupport: set(PermTenantsView, PermImpersonateRO, PermBillingView, PermMigrationsView, PermAuditViewOwn),
+		PermNotificationsSend, PermAuditViewOwn, PermPartnersView, PermPartnersManage, PermPartnersPayouts),
+	RoleSupport: set(PermTenantsView, PermImpersonateRO, PermBillingView, PermMigrationsView, PermAuditViewOwn, PermPartnersView),
 }
 
 func set(ps ...string) map[string]bool {

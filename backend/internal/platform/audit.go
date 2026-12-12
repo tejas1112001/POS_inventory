@@ -27,6 +27,12 @@ const qAudit = `INSERT INTO platform.platform_audit_log
 	(actor_id, actor_email, action, target_tenant, target, before, after, ip, user_agent, request_id)
 	VALUES (NULLIF($1, 0), NULLIF($2, ''), $3, NULLIF($4, ''), NULLIF($5, ''), $6, $7, $8, NULLIF($9, ''), NULLIF($10, ''))`
 
+// WriteAudit adds a platform audit row in tx (for console modules outside
+// this package, such as internal/partners).
+func WriteAudit(ctx context.Context, tx tenancy.PlatformTx, e AuditEntry) error {
+	return writeAudit(ctx, tx, e)
+}
+
 func writeAudit(ctx context.Context, tx tenancy.PlatformTx, e AuditEntry) error {
 	var before, after []byte
 	if e.Before != nil {

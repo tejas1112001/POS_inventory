@@ -25,6 +25,7 @@ import (
 	"github.com/tejas1112001/POS_inventory/backend/internal/batches"
 	"github.com/tejas1112001/POS_inventory/backend/internal/billing"
 	"github.com/tejas1112001/POS_inventory/backend/internal/buildinfo"
+	"github.com/tejas1112001/POS_inventory/backend/internal/campaigns"
 	"github.com/tejas1112001/POS_inventory/backend/internal/catalog"
 	"github.com/tejas1112001/POS_inventory/backend/internal/config"
 	"github.com/tejas1112001/POS_inventory/backend/internal/db"
@@ -36,6 +37,7 @@ import (
 	"github.com/tejas1112001/POS_inventory/backend/internal/migrate"
 	"github.com/tejas1112001/POS_inventory/backend/internal/modules"
 	"github.com/tejas1112001/POS_inventory/backend/internal/obs"
+	"github.com/tejas1112001/POS_inventory/backend/internal/partners"
 	"github.com/tejas1112001/POS_inventory/backend/internal/plans"
 	"github.com/tejas1112001/POS_inventory/backend/internal/platform"
 	"github.com/tejas1112001/POS_inventory/backend/internal/products"
@@ -120,8 +122,9 @@ type App struct {
 	catalog  *catalog.API
 	worker   *worker.Worker
 	billing  *billing.Service
-	plans    *plans.Service   // limit and feature checks; the console clears its override cache
-	modules  *modules.Service // the console changes a shop's business type through it
+	partners *partners.Service // marketing partner program (docs/PARTNER_PROGRAM.md)
+	plans    *plans.Service    // limit and feature checks; the console clears its override cache
+	modules  *modules.Service  // the console changes a shop's business type through it
 }
 
 // New builds the app. It does not open network listeners.
@@ -204,7 +207,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, opts ...Opti
 		if err != nil {
 			log.Error("landing build missing: the home page says the website is not available; build landing/ (npm run build:landing)", slog.Any("err", err))
 		} else {
-			landingSPA = spa
+			landingSPA = spa.WithNoindex(landing.PortalPage)
 		}
 	}
 
@@ -225,6 +228,20 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, opts ...Opti
 			ReadOnlyDays: cfg.ReadOnlyDays, RetentionDays: cfg.RetentionDays},
 		MaxAge: cfg.WebhookMaxAge, Metrics: a.metrics, Log: log,
 		Inbox: cfg.ContactEmail, WebhookQuietAfter: time.Duration(cfg.BillingWebhookQuietHours) * time.Hour}
+	a.partners = partners.NewService(partners.Config{
+		Sessions: a.sessions, Hasher: security.NewHasher(security.TenantArgon2, 4),
+		BaseDomain: cfg.BaseDomain, PublicScheme: cfg.PublicScheme, PublicPort: cfg.PublicPort,
+		PlatformName: cfg.PlatformName, InboxEmail: cfg.ContactEmail, Log: log,
+		MailQueued: func(ctx context.Context) {
+			if a.worker == nil {
+				return
+			}
+			if err := a.worker.EnqueueMail(ctx, nil, true); err != nil {
+				log.Warn("partner mail job not queued; the sweep will pick it up", slog.Any("err", err))
+			}
+		},
+	})
+	partnerHTTP := partners.NewHTTP(a.partners, network, a.metrics)
 	tenantAPI, authSvc, err := a.tenantAPI(cfg, log, network, env, storage)
 	if err != nil {
 		a.closePools()
@@ -240,11 +257,17 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, opts ...Opti
 		a.closePools()
 		return nil, err
 	}
+	platformHTTP.AddModule(partnerHTTP)
 	site, err := landing.New(landing.Deps{
 		Sessions: a.sessions, Network: network, PublicScheme: cfg.PublicScheme, PublicPort: cfg.PublicPort,
 		BaseDomain: cfg.BaseDomain, PlatformName: cfg.PlatformName,
 		NtfyURL: cfg.NtfyURL, NtfyTopic: cfg.NtfyTopic,
 		FormKey: landing.FormKey(cfg.MasterKeys.Current().Bytes()), Metrics: a.metrics, Log: log, SPA: landingSPA,
+		Referral: func(ctx context.Context, r landing.Referral) error {
+			_, err := a.partners.RecordReferral(ctx, partners.Referral{Code: r.Code, Name: r.Name, Business: r.Business,
+				Phone: r.Phone, Email: r.Email, Message: r.Message})
+			return err
+		},
 		MailQueued: func(ctx context.Context) {
 			if err := a.worker.EnqueueMail(ctx, nil, true); err != nil {
 				log.Warn("platform mail job not queued; the sweep will pick it up", slog.Any("err", err))
@@ -282,6 +305,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, opts ...Opti
 		TenantSPA:    spas["tenant"],
 		AdminSPA:     spas["admin"],
 		Apex:         site.Mount,
+		ApexAPI:      partnerHTTP.Mount,
 		ApexNotFound: http.HandlerFunc(site.NotFound),
 	})
 
@@ -372,6 +396,12 @@ func (a *App) tenantAPI(cfg *config.Config, log *slog.Logger, network httpx.Netw
 	receiptAPI := receipts.NewAPI(receiptSvc, a.sessions)
 	settingsAPI := settings.New(settings.Deps{Sessions: a.sessions, Files: fileSvc, Plans: planSvc, Modules: modSvc, Envelope: env,
 		Guard: a.tenantMailGuard(), RootCAs: a.opts.mailRoots, MailDomain: cfg.MailDomain()})
+	campaignAPI := campaigns.New(campaigns.Deps{Sessions: a.sessions, Network: network, MaxRows: cfg.MaxUnpagedRows,
+		Kick: func(ctx context.Context, t tenancy.Tenant, at time.Time) {
+			if a.worker != nil {
+				a.worker.CampaignsDue(ctx, t, at)
+			}
+		}})
 	a.catalog = catalog.New(catalog.Deps{Sessions: a.sessions, Files: fileSvc, Plans: planSvc, MaxRows: cfg.MaxUnpagedRows,
 		ShowcaseProducts: products.ShowcaseProducts(cfg.MaxUnpagedRows)})
 	api := tenantapi.New(tenantapi.Deps{
@@ -379,7 +409,7 @@ func (a *App) tenantAPI(cfg *config.Config, log *slog.Logger, network httpx.Netw
 		States: states, Signer: signer, Sessions: a.sessions, Network: network, Metrics: a.metrics, MaxRows: cfg.MaxUnpagedRows,
 		LoginPerTenant: a.opts.tenantLoginLimit, Industry: modSvc,
 		Modules: []interface{ Mount(*rbac.Router) }{a.catalog, productAPI, attributes.New(a.sessions), labels.New(a.sessions, modSvc), stockcounts.New(stockcounts.Deps{Sessions: a.sessions, MaxRows: cfg.MaxUnpagedRows}), batches.New(batches.Deps{Sessions: a.sessions}), salesAPI, purchaseAPI, adjustmentAPI, reportAPI, shopAPI, settingsAPI, receiptAPI,
-			&billing.TenantAPI{Svc: a.billing}},
+			&billing.TenantAPI{Svc: a.billing}, campaignAPI},
 	})
 	return api, authSvc, nil
 }
@@ -414,8 +444,9 @@ func (a *App) newWorker(cfg *config.Config, log *slog.Logger, env *secrets.Envel
 	if cfg.PurgeAfterDays > 0 && cfg.DatabaseMigratorURL.IsZero() && cfg.Mode != "api" {
 		log.Warn("PURGE_AFTER_DAYS is set but DATABASE_MIGRATOR_URL is not: deleted shops are not purged")
 	}
+	jobsPartners := partners.NewService(partners.Config{Sessions: jobs, Log: log}) // commission runs, on the jobs pool
 	w, err := worker.New(worker.Config{
-		Billing: &jobsBilling, Exporter: exporter, Purger: purger,
+		Billing: &jobsBilling, Exporter: exporter, Purger: purger, Partners: jobsPartners,
 		Pool: a.jobsPool, Registry: a.registry, Receipts: rcpt, Log: log,
 		RunJobs: cfg.Mode != "api", SweepInterval: a.opts.sweepInterval,
 		Mail: worker.MailConfig{

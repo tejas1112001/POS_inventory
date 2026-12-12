@@ -16,6 +16,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/tejas1112001/POS_inventory/backend/internal/billing"
+	"github.com/tejas1112001/POS_inventory/backend/internal/partners"
 	"github.com/tejas1112001/POS_inventory/backend/internal/receipts"
 	"github.com/tejas1112001/POS_inventory/backend/internal/tenancy"
 	"github.com/tejas1112001/POS_inventory/backend/internal/tenantio"
@@ -141,6 +142,7 @@ const (
 	JobLowStockEmail      = "low_stock_email"
 	JobExpiryDigest       = "expiry_digest"
 	JobTenantPurge        = "tenant_purge"
+	JobPartnerCommissions = "partner_commissions"
 )
 
 // ---------------------------------------------------------------- workers
@@ -282,6 +284,15 @@ func (k *maintenanceWorker) Work(ctx context.Context, job *river.Job[maintenance
 			k.w.cfg.Log.WarnContext(ctx, "billing reconcile", slog.Int("checked", r.Checked), slog.Int("drift", r.Drift),
 				slog.Int("resolved", r.Resolved), slog.Int("fetch_errors", r.FetchErrors), slog.Bool("webhooks_quiet", r.WebhooksQuiet))
 		}
+	case JobPartnerCommissions:
+		if k.w.cfg.Partners == nil {
+			return nil
+		}
+		var r partners.SyncResult
+		if r, err = k.w.cfg.Partners.SyncCommissions(ctx); err == nil && (r.Created > 0 || r.Subscribed > 0 || r.Expired > 0 || r.NoRule > 0) {
+			k.w.cfg.Log.InfoContext(ctx, "partner commissions", slog.Int("created", r.Created), slog.Int("subscribed", r.Subscribed),
+				slog.Int("expired_leads", r.Expired), slog.Int("no_rule", r.NoRule))
+		}
 	case JobDeletionClock:
 		// Runs also with billing off: restricted_at may predate that.
 		if k.w.cfg.Billing == nil {
@@ -314,6 +325,8 @@ func (k *maintenanceWorker) Work(ctx context.Context, job *river.Job[maintenance
 			k.w.cfg.Log.InfoContext(ctx, "low-stock emails queued", slog.Int("emails", n))
 			_ = k.w.EnqueueMail(ctx, nil, false)
 		}
+	case JobCampaignSweep:
+		_, err = m.SweepCampaigns(ctx, k.w.CampaignsDue)
 	case JobExpiryDigest:
 		var n int
 		if n, err = m.ExpiryDigests(ctx, time.Now()); n > 0 {
@@ -364,6 +377,11 @@ type Config struct {
 	// Exporter runs tenant exports; nil or not enabled when exports are
 	// not configured.
 	Exporter *tenantio.Exporter
+	// Partners turns paid invoices of referred shops into commissions
+	// (hourly); nil: off.
+	Partners interface {
+		SyncCommissions(ctx context.Context) (partners.SyncResult, error)
+	}
 	// Purger drops deleted shops after the retention window
 	// (ARCHITECTURE_REVIEW M4); nil or not enabled when off.
 	Purger *tenantio.Purger
@@ -399,6 +417,7 @@ func New(cfg Config) (*Worker, error) {
 	river.AddWorker(workers, &maintenanceWorker{w: w})
 	river.AddWorker(workers, &exportWorker{w: w})
 	river.AddWorker(workers, &reconcileTenantWorker{w: w})
+	river.AddWorker(workers, &campaignWorker{w: w})
 
 	rc := &river.Config{
 		Schema:  "river",
@@ -433,6 +452,10 @@ func New(cfg Config) (*Worker, error) {
 			periodic(JobNightlyExports, dailyAt{hour: 19, minute: 30}, false),   // 01:00 in India
 			periodic(JobLowStockEmail, river.PeriodicInterval(time.Hour), true), // from 08:00 shop time, once a day
 			periodic(JobExpiryDigest, river.PeriodicInterval(time.Hour), false), // likewise, when turned on
+			periodic(JobCampaignSweep, river.PeriodicInterval(time.Hour), true), // safety net for lost campaign ticks
+		}
+		if cfg.Partners != nil {
+			rc.PeriodicJobs = append(rc.PeriodicJobs, periodic(JobPartnerCommissions, river.PeriodicInterval(time.Hour), false))
 		}
 		if cfg.Purger.Enabled() {
 			rc.PeriodicJobs = append(rc.PeriodicJobs, periodic(JobTenantPurge, dailyAt{hour: 22, minute: 0}, false)) // 03:30 in India

@@ -548,3 +548,64 @@ func TestContactJSON(t *testing.T) {
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	require.Equal(t, "expired", body["error"])
 }
+
+// TestContactReferral: a demo request with a partner code is sent as usual,
+// names the partner in the notice, and is handed to the partner program.
+// A malformed code is ignored; a failing hand-over never fails the request.
+func TestContactReferral(t *testing.T) {
+	var (
+		mu   sync.Mutex
+		got  []Referral
+		fail bool
+	)
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "index.html"), []byte(`<!doctype html><div id="root">react-landing</div>`), 0o644))
+	spa, err := httpx.NewSPA(dir)
+	require.NoError(t, err)
+	hs := newSite(t, func(d *Deps) {
+		d.SPA = spa.WithNoindex(PortalPage)
+		d.Referral = func(_ context.Context, r Referral) error {
+			mu.Lock()
+			defer mu.Unlock()
+			got = append(got, r)
+			if fail {
+				return errors.New("db down")
+			}
+			return nil
+		}
+	})
+	tok := hs.jsonToken(t)
+	hs.clock.add(5 * time.Second)
+	form := func(ref string) url.Values {
+		return url.Values{"ft": {tok}, "topic": {"demo"}, "name": {"Ravi"}, "email": {"ravi@example.com"},
+			"business": {"Ravi Medical"}, "phone": {"+91 9812345678"}, "message": {"City: Pune\nSells: Pharmacy"}, "ref": {ref}}
+	}
+
+	rec, _ := hs.postJSON(t, form(" mbp7k3q9x "), "198.51.100.40")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Len(t, got, 1)
+	require.Equal(t, Referral{Code: "MBP7K3Q9X", Name: "Ravi", Business: "Ravi Medical", Phone: "+91 9812345678",
+		Email: "ravi@example.com", Message: "City: Pune\nSells: Pharmacy"}, got[0])
+	require.Contains(t, ntfyBody(hs.ntfy.sent[0]), "Partner: MBP7K3Q9X")
+
+	rec, _ = hs.postJSON(t, form("MBP-not-a-code"), "198.51.100.41")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Len(t, got, 1, "a malformed code is not passed on")
+	require.NotContains(t, ntfyBody(hs.ntfy.sent[1]), "Partner:")
+
+	mu.Lock()
+	fail = true
+	mu.Unlock()
+	rec, _ = hs.postJSON(t, form("MBP7K3Q9X"), "198.51.100.42")
+	require.Equal(t, http.StatusOK, rec.Code, "the visitor's request went through")
+
+	// The partner pages are React pages; the portal pages are noindex.
+	for p, noindex := range map[string]bool{"/partners": false, "/partners/apply": false, "/partners/login": true, "/partners/dashboard": true} {
+		rec := hs.get(t, p)
+		require.Equal(t, http.StatusOK, rec.Code, p)
+		require.Contains(t, rec.Body.String(), "react-landing", p)
+		require.Equal(t, noindex, rec.Header().Get("X-Robots-Tag") != "", p)
+	}
+	require.Contains(t, hs.get(t, "/sitemap.xml").Body.String(), "/partners/apply")
+	require.NotContains(t, hs.get(t, "/sitemap.xml").Body.String(), "/partners/login")
+}

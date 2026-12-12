@@ -22,12 +22,17 @@ const (
 	KindPlatformNotice = "platform_notice"
 	KindLowStock       = "low_stock"     // the owner's daily low-stock list (S10 item 6)
 	KindExpiryDigest   = "expiry_digest" // the owner's daily expiry email (industry P3 item 7)
+	KindCampaign       = "campaign"      // a shop's email campaign to one customer (00047)
+	KindCampaignTest   = "campaign_test" // a campaign's test email to the user sending it
 )
 
 // Sender policies.
 const (
 	PolicyTenantThenPlatform = "tenant_then_platform"
 	PolicyPlatform           = "platform"
+	// PolicyTenantOnly sends through the shop's own SMTP and never the
+	// platform's, whatever the fallback setting (campaign email).
+	PolicyTenantOnly = "tenant_only"
 )
 
 // Item is one email to queue. Data holds IDs and small fields only, never

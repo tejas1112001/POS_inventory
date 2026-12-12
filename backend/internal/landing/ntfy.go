@@ -83,6 +83,7 @@ func ntfyBody(in contactInput) string {
 	line("Shop", in.business)
 	line("Phone", in.phone)
 	line("Email", in.email)
+	line("Partner", in.ref)
 	if in.message != "" {
 		b.WriteString("\n" + in.message + "\n")
 	}

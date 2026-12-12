@@ -23,12 +23,14 @@ import (
 
 	"github.com/tejas1112001/POS_inventory/backend/internal/apperr"
 	"github.com/tejas1112001/POS_inventory/backend/internal/billing"
+	"github.com/tejas1112001/POS_inventory/backend/internal/campaigns"
 	"github.com/tejas1112001/POS_inventory/backend/internal/files"
 	"github.com/tejas1112001/POS_inventory/backend/internal/httpx"
 	"github.com/tejas1112001/POS_inventory/backend/internal/mailer"
 	"github.com/tejas1112001/POS_inventory/backend/internal/mailtmpl"
 	"github.com/tejas1112001/POS_inventory/backend/internal/obs"
 	"github.com/tejas1112001/POS_inventory/backend/internal/outbox"
+	"github.com/tejas1112001/POS_inventory/backend/internal/partners"
 	"github.com/tejas1112001/POS_inventory/backend/internal/plans"
 	"github.com/tejas1112001/POS_inventory/backend/internal/receipts"
 	"github.com/tejas1112001/POS_inventory/backend/internal/secrets"
@@ -292,6 +294,7 @@ type content struct {
 	to          mailer.Address
 	rendered    mailtmpl.Rendered
 	attachments []mailer.Attachment
+	headers     map[string]string // allow-listed (List-Unsubscribe)
 }
 
 // DeliverTenant sends one tenant's due outbox rows. It handles exactly one
@@ -415,7 +418,11 @@ func (m *Mailer) deliverTenantRow(ctx context.Context, st *tenantState, r row) o
 	msg := mailer.Message{To: []mailer.Address{c.to}, Subject: c.rendered.Subject, TextBody: c.rendered.Text,
 		HTMLBody: c.rendered.HTML, Attachments: c.attachments, MessageID: m.messageID(st.t.ID, r.key)}
 
-	useTenant := r.policy == outbox.PolicyTenantThenPlatform && st.smtpErr == nil && st.smtp != nil &&
+	if c.headers != nil {
+		msg.Headers = c.headers
+	}
+	tenantOnly := r.policy == outbox.PolicyTenantOnly
+	useTenant := (r.policy == outbox.PolicyTenantThenPlatform || tenantOnly) && st.smtpErr == nil && st.smtp != nil &&
 		st.smtp.Enabled && st.smtp.Status == "ok" && st.sentTenant < st.smtp.DailyCap
 	if useTenant {
 		name := st.smtp.FromName
@@ -431,9 +438,18 @@ func (m *Mailer) deliverTenantRow(ctx context.Context, st *tenantState, r row) o
 		}
 		fallback := errors.Is(err, mailer.ErrAuth) || errors.Is(err, mailer.ErrQuota) ||
 			(errors.Is(err, mailer.ErrTransient) && st.smtp.ConsecutiveFailures+1 >= tenantFailoverAt)
-		if !fallback || !st.smtp.Fallback {
+		if !fallback || !st.smtp.Fallback || tenantOnly {
 			return errOutcome(r, err)
 		}
+	} else if tenantOnly {
+		// Campaign mail goes only through the shop's own mailbox: wait for
+		// its daily cap, or retry until it is ready again.
+		if st.smtp != nil && st.smtpErr == nil && st.smtp.Enabled && st.smtp.Status == "ok" {
+			return outcome{status: "wait", class: "quota", detail: "daily cap of the tenant mailbox reached",
+				retryAt: time.Now().Add(limitWait)}
+		}
+		return outcome{status: "retry", class: "auth", detail: "tenant SMTP is not ready (campaign email is never sent by the platform)",
+			retryAt: time.Now().Add(platformRetryWait)}
 	} else if r.policy == outbox.PolicyTenantThenPlatform && st.smtp != nil && st.smtpErr == nil && !st.smtp.Fallback {
 		// The tenant asked for its own mailbox only, and it is not usable:
 		// either its daily cap is used up (wait) or it is not ready (retry).
@@ -550,6 +566,8 @@ func (m *Mailer) buildTenant(ctx context.Context, st *tenantState, r row) (conte
 		err = m.buildLowStock(st, r, &c)
 	case mailtmpl.ExpiryDigestTemplate:
 		err = m.buildExpiryDigest(st, r, &c)
+	case campaigns.Template:
+		err = m.buildCampaign(ctx, st, r, &c)
 	case "password_reset", "user_invite":
 		var o *outcome
 		if o, err = m.buildLink(ctx, st, r, &c); o != nil {
@@ -857,6 +875,10 @@ func (m *Mailer) deliverPlatformRow(ctx context.Context, r row) outcome {
 		return m.deliverPlatformInvite(ctx, r)
 	case mailtmpl.PlatformUserNoticeTemplate, mailtmpl.OpsAlertTemplate:
 		return m.deliverPlatformUserNotice(ctx, r)
+	case partners.LinkTemplate:
+		return m.deliverPartnerLink(ctx, r)
+	case partners.NoticeTemplate:
+		return m.deliverPartnerNotice(ctx, r)
 	default:
 		return outcome{status: "dead", class: "permanent", detail: "unknown template " + keySafe.ReplaceAllString(r.template, "?")}
 	}
