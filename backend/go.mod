@@ -2,7 +2,7 @@ module github.com/tejas1112001/POS_inventory/backend
 
 go 1.27
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	filippo.io/age v1.3.2
@@ -29,9 +29,9 @@ require (
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.45.0
 	github.com/wneessen/go-mail v0.8.2
 	go.uber.org/goleak v1.3.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/image v0.48.0
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/text v0.44.0
 	golang.org/x/tools v0.53.0
