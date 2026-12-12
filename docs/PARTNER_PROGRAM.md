@@ -1,6 +1,6 @@
 # Marketing partner program
 
-Status 2026-12-12: built and tested locally, not committed or deployed. The launch commission terms (section 2) were added on 2026-12-12.
+Status 2026-12-12: live on mintobill.com (commit c67681e, release 20261212204941-c67681e; Go 1.27.5 follow-up 8742a8e is the current release). The launch commission terms (section 2) were added on 2026-12-12.
 
 People outside the company (agents, accountants, IT dealers, distributors) refer shops to MintoBill. They earn a commission once a shop they referred pays for its subscription.
 
