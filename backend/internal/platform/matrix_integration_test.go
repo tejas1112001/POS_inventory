@@ -120,6 +120,12 @@ var consoleMatrix = map[string]consoleSpec{
 	"POST /tenants/{id}/subscription/cancel":        {roles: roles(sa, ba), stepUp: true},
 	// audit: everyone (own actions or all).
 	"GET /audit": {roles: roles(sa, ba, sup)},
+	// The platform's own email login: super_admin; changing it needs step-up.
+	"GET /email-settings":         {roles: roles(sa)},
+	"PUT /email-settings":         {roles: roles(sa), stepUp: true},
+	"DELETE /email-settings":      {roles: roles(sa), stepUp: true},
+	"POST /email-settings/test":   {roles: roles(sa)},
+	"POST /email-settings/resend": {roles: roles(sa)},
 	// Partner program (docs/PARTNER_PROGRAM.md): partners:view = all three;
 	// manage and payouts = super_admin, billing_admin; step-up for rules,
 	// commission approvals, cancellations and payouts.
