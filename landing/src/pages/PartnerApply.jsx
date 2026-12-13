@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, CircleCheck, LoaderCircle, Mail, PhoneCall, Send, ShieldCheck } from 'lucide-react';
-import { categories, experienceLevels, indianStates, partnerTypes } from '@/content/partners';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronDown, CircleCheck, LoaderCircle, Mail, PhoneCall, Send, ShieldCheck } from 'lucide-react';
+import { experienceLevels, indianStates, partnerTypes } from '@/content/partners';
 import { contact } from '@/content/site';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/partnerApi';
@@ -9,12 +9,13 @@ import { PageHero } from '@/components/layout/PageHero';
 import { Button } from '@/components/ui/Button';
 import { Container } from '@/components/ui/Heading';
 import { IconTile } from '@/components/ui/IconTile';
+import { CategorySelect } from '@/components/partners/CategorySelect';
 import { Alert, Field } from '@/components/partners/FormKit';
-import { errProps, inputCls, textareaCls } from '@/lib/formStyles';
+import { errProps, inputCls } from '@/lib/formStyles';
 
 const empty = {
   name: '', phone: '', email: '', city: '', state: '', partnerType: '', experience: '', company: '',
-  categories: [], socialUrl: '', approach: '',
+  categories: [], socialUrl: '',
 };
 
 const mobile = (v) => v.replace(/[\s\-().]/g, '').replace(/^(\+?91|0)(?=\d{10}$)/, '');
@@ -28,7 +29,6 @@ const validators = {
   partnerType: (v) => (v ? '' : 'Choose the kind of partner you are.'),
   experience: (v) => (v ? '' : 'Choose your marketing experience.'),
   categories: (v) => (v.length ? '' : 'Choose at least one type of business you can reach.'),
-  approach: (v) => (v.trim().length >= 10 ? '' : 'Tell us how you plan to reach businesses (at least 10 characters).'),
 };
 
 const after = [
@@ -141,6 +141,18 @@ function CodeStep({ email, request, onSubmit, onResend, onBack }) {
 const textBtnCls =
   'inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-semibold text-brand-strong underline underline-offset-2 hover:text-brand disabled:cursor-default disabled:text-muted disabled:no-underline';
 
+/** A native select with our own arrow, the same on every phone. */
+function Select({ bad, children, ...props }) {
+  return (
+    <div className="relative">
+      <select {...props} className={cn(inputCls(bad), 'cursor-pointer appearance-none truncate pr-10')}>
+        {children}
+      </select>
+      <ChevronDown className="pointer-events-none absolute top-1/2 right-3.5 size-[18px] -translate-y-1/2 text-ink" aria-hidden="true" />
+    </div>
+  );
+}
+
 function ApplyForm() {
   const [v, setV] = useState(empty);
   const [errors, setErrors] = useState({});
@@ -163,11 +175,11 @@ function ApplyForm() {
     if (errors[k] && validators[k] && !validators[k](value)) setErrors((er) => ({ ...er, [k]: '' }));
   };
   const blur = (k) => () => validators[k] && setErrors((er) => ({ ...er, [k]: validators[k](v[k]) }));
-  const toggleCat = (key) => {
-    const next = v.categories.includes(key) ? v.categories.filter((c) => c !== key) : [...v.categories, key];
+  const setCategories = (next) => {
     setV((o) => ({ ...o, categories: next }));
     if (next.length) setErrors((er) => ({ ...er, categories: '' }));
   };
+  const checkCategories = useCallback(() => setErrors((er) => ({ ...er, categories: validators.categories(v.categories) })), [v.categories]);
 
   const payload = () => ({ ...v, phone: mobile(v.phone), website: trapRef.current?.value ?? '' });
 
@@ -267,100 +279,67 @@ function ApplyForm() {
 
       <fieldset>
         <legend className="mb-4 text-lg font-extrabold text-ink">About you</legend>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,230px),1fr))] gap-[18px]">
-          <Field id={id('name')} label="Full name" error={errors.name}>
+        <div className="grid grid-cols-12 gap-x-3 gap-y-4 sm:gap-[18px]">
+          <Field id={id('name')} label="Full name" error={errors.name} className="col-span-12 sm:col-span-6">
             <input {...errProps(id('name'), errors.name)} type="text" autoComplete="name" maxLength={120} value={v.name}
               onChange={set('name')} onBlur={blur('name')} placeholder="Asha Patil" className={inputCls(errors.name)} />
           </Field>
-          <Field id={id('phone')} label="Mobile number" error={errors.phone}>
+          <Field id={id('phone')} label="Mobile number" error={errors.phone} className="col-span-12 sm:col-span-6">
             <input {...errProps(id('phone'), errors.phone)} type="tel" inputMode="tel" autoComplete="tel-national" maxLength={20}
               value={v.phone} onChange={set('phone')} onBlur={blur('phone')} placeholder="98XXXXXXXX" className={inputCls(errors.phone)} />
           </Field>
-          <Field id={id('email')} label="Email" error={errors.email}>
+          <Field id={id('email')} label="Email" error={errors.email} className="col-span-12 sm:col-span-4">
             <input {...errProps(id('email'), errors.email)} type="email" inputMode="email" autoComplete="email" maxLength={254}
               value={v.email} onChange={set('email')} onBlur={blur('email')} placeholder="asha@example.com" className={inputCls(errors.email)} />
           </Field>
-          <Field id={id('city')} label="City" error={errors.city}>
+          <Field id={id('city')} label="City" error={errors.city} className="col-span-5 sm:col-span-4">
             <input {...errProps(id('city'), errors.city)} type="text" autoComplete="address-level2" maxLength={80} value={v.city}
               onChange={set('city')} onBlur={blur('city')} placeholder="Pune" className={inputCls(errors.city)} />
           </Field>
-          <Field id={id('state')} label="State" error={errors.state}>
-            <select {...errProps(id('state'), errors.state)} value={v.state} onChange={set('state')} onBlur={blur('state')} className={inputCls(errors.state)}>
-              <option value="">Choose a state</option>
+          <Field id={id('state')} label="State" error={errors.state} className="col-span-7 sm:col-span-4">
+            <Select {...errProps(id('state'), errors.state)} value={v.state} onChange={set('state')} onBlur={blur('state')} bad={errors.state}>
+              <option value="">Choose</option>
               {indianStates.map((s) => (
                 <option key={s}>{s}</option>
               ))}
-            </select>
+            </Select>
           </Field>
         </div>
       </fieldset>
 
-      <fieldset className="mt-8">
-        <legend className="mb-4 text-lg font-extrabold text-ink">Your work</legend>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,230px),1fr))] gap-[18px]">
-          <Field id={id('partnerType')} label="Partner type" error={errors.partnerType}>
-            <select {...errProps(id('partnerType'), errors.partnerType)} value={v.partnerType} onChange={set('partnerType')} onBlur={blur('partnerType')}
-              className={inputCls(errors.partnerType)}>
+      <fieldset className="mt-7 border-t border-line pt-6 sm:mt-8 sm:pt-7">
+        <legend className="float-left mb-4 w-full text-lg font-extrabold text-ink">Your work</legend>
+        <div className="clear-both grid grid-cols-6 gap-x-3 gap-y-4 sm:gap-[18px]">
+          <Field id={id('partnerType')} label="Partner type" error={errors.partnerType} className="col-span-6 sm:col-span-3">
+            <Select {...errProps(id('partnerType'), errors.partnerType)} value={v.partnerType} onChange={set('partnerType')} onBlur={blur('partnerType')}
+              bad={errors.partnerType}>
               <option value="">Choose one</option>
               {partnerTypes.map((t) => (
                 <option key={t.value} value={t.value}>{t.label}</option>
               ))}
-            </select>
+            </Select>
           </Field>
-          <Field id={id('experience')} label="Marketing experience" error={errors.experience}>
-            <select {...errProps(id('experience'), errors.experience)} value={v.experience} onChange={set('experience')} onBlur={blur('experience')}
-              className={inputCls(errors.experience)}>
+          <Field id={id('experience')} label="Marketing experience" error={errors.experience} className="col-span-6 sm:col-span-3">
+            <Select {...errProps(id('experience'), errors.experience)} value={v.experience} onChange={set('experience')} onBlur={blur('experience')}
+              bad={errors.experience}>
               <option value="">Choose one</option>
               {experienceLevels.map((t) => (
                 <option key={t.value} value={t.value}>{t.label}</option>
               ))}
-            </select>
+            </Select>
           </Field>
-          <Field id={id('company')} label="Company or agency" hint="(optional)" error={errors.company}>
+          <CategorySelect id={id('categories')} label="Businesses you can approach" value={v.categories} onChange={setCategories} onClose={checkCategories}
+            error={errors.categories} className="col-span-6" />
+          <Field id={id('company')} label="Company or agency" hint="(optional)" error={errors.company} className="col-span-6 sm:col-span-3">
             <input {...errProps(id('company'), errors.company)} type="text" autoComplete="organization" maxLength={120} value={v.company}
               onChange={set('company')} className={inputCls(errors.company)} />
           </Field>
-          <Field id={id('socialUrl')} label="Social media profile" hint="(optional)" error={errors.socialUrl}>
+          <Field id={id('socialUrl')} label="Social media profile" hint="(optional)" error={errors.socialUrl} className="col-span-6 sm:col-span-3">
             <input {...errProps(id('socialUrl'), errors.socialUrl)} type="url" inputMode="url" maxLength={300} value={v.socialUrl}
               onChange={set('socialUrl')} placeholder="instagram.com/yourname" className={inputCls(errors.socialUrl)} />
           </Field>
         </div>
       </fieldset>
-
-      <fieldset className="mt-8" aria-describedby={errors.categories ? 'pa-cat-err' : undefined}>
-        <legend className="mb-1 text-lg font-extrabold text-ink">Businesses you can approach</legend>
-        <p className="mb-3.5 text-sm text-muted">Choose all that apply.</p>
-        <div className="flex flex-wrap gap-2.5">
-          {categories.map((c) => {
-            const on = v.categories.includes(c.key);
-            return (
-              <label
-                key={c.key}
-                className={cn(
-                  'inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-4 text-[15px] font-semibold transition-colors',
-                  'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-blue-500',
-                  on ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-ink hover:border-slate-400',
-                )}
-              >
-                <input type="checkbox" checked={on} onChange={() => toggleCat(c.key)} className="sr-only" />
-                <c.icon className="size-4" aria-hidden="true" />
-                {c.name}
-              </label>
-            );
-          })}
-        </div>
-        {errors.categories && (
-          <p id="pa-cat-err" className="mt-2 text-sm text-red-700">
-            {errors.categories}
-          </p>
-        )}
-      </fieldset>
-
-      <Field id={id('approach')} label="How will you reach businesses?" error={errors.approach} className="mt-8">
-        <textarea {...errProps(id('approach'), errors.approach)} maxLength={2000} value={v.approach} onChange={set('approach')} onBlur={blur('approach')}
-          placeholder="For example: I visit pharmacies in Pune every week as a medical representative, and I run a WhatsApp group for shop owners."
-          className={textareaCls(errors.approach)} />
-      </Field>
 
       <div className="mt-6">
         <Alert>{formError}</Alert>
@@ -387,9 +366,9 @@ export default function PartnerApply() {
   return (
     <>
       <PageHero title="Apply to become a MintoBill partner" lead="Tell us about yourself and the businesses you know. It takes about two minutes." />
-      <Container className="flex flex-wrap items-start gap-6 pt-12 pb-24">
-        <section aria-labelledby="apply-form-title" className="min-w-0 flex-[3_1_560px] rounded-3xl border border-line bg-white p-6 shadow-[0_24px_60px_rgba(18,59,69,.08)] sm:p-9">
-          <h2 id="apply-form-title" className="mb-6 text-[26px] font-extrabold tracking-[-0.02em] text-ink">Partner application</h2>
+      <Container className="flex flex-wrap items-start gap-6 pt-6 pb-16 sm:pt-12 sm:pb-24">
+        <section aria-labelledby="apply-form-title" className="min-w-0 flex-[3_1_560px] rounded-3xl border border-line bg-white p-5 shadow-[0_24px_60px_rgba(18,59,69,.08)] sm:p-9">
+          <h2 id="apply-form-title" className="mb-5 text-2xl font-extrabold tracking-[-0.02em] text-ink sm:mb-6 sm:text-[26px]">Partner application</h2>
           <ApplyForm />
         </section>
         <aside aria-labelledby="after-title" className="flex min-w-0 flex-[2_1_300px] flex-col gap-4">

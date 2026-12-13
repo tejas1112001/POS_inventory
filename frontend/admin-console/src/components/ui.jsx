@@ -179,16 +179,24 @@ export function Pager({ page, totalPages, onPage }) {
 export function Modal({ title, onClose, children, footer, wide }) {
   const titleId = useId();
   const box = useRef(null);
+  const body = useRef(null);
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  }, [onClose]);
+  // Only when the dialog opens: running again while someone types would
+  // take the focus out of the field.
   useEffect(() => {
     const prev = document.activeElement;
-    box.current?.querySelector('input, select, textarea, button')?.focus();
-    const onKey = (e) => e.key === 'Escape' && onClose();
+    const field = 'input, select, textarea, button';
+    (body.current?.querySelector(field) || box.current?.querySelector(field))?.focus();
+    const onKey = (e) => e.key === 'Escape' && close.current();
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
       prev?.focus?.();
     };
-  }, [onClose]);
+  }, []);
   return (
     <div className={styles.overlay} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={box} role="dialog" aria-modal="true" aria-labelledby={titleId} className={`${styles.box} ${wide ? styles.wide : ''}`}>
@@ -198,7 +206,7 @@ export function Modal({ title, onClose, children, footer, wide }) {
             ×
           </button>
         </div>
-        <div className={styles.body}>{children}</div>
+        <div ref={body} className={styles.body}>{children}</div>
         {footer && <div className={styles.foot}>{footer}</div>}
       </div>
     </div>

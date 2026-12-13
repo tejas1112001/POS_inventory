@@ -135,8 +135,7 @@ func (e *env) do(method, path string, body any, cookie string, csrf bool) resp {
 
 func application(email, phone string) map[string]any {
 	return map[string]any{"name": "Asha Patil", "phone": phone, "email": email, "city": "Pune", "state": "Maharashtra",
-		"partnerType": "consultant", "experience": "1to3", "categories": []string{"pharmacy", "grocery"},
-		"approach": "I visit medical and grocery shops in Pune every week."}
+		"partnerType": "consultant", "experience": "1to3", "categories": []string{"pharmacy", "grocery"}}
 }
 
 func (e *env) partnerID(email string) int64 {
