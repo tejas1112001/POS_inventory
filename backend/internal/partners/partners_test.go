@@ -1,6 +1,7 @@
 package partners
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -137,7 +138,7 @@ func TestApplicationValidation(t *testing.T) {
 	require.Equal(t, "https://instagram.com/asha", a.SocialURL)
 
 	bad := Application{Name: "A", Phone: "123", Email: "x", PartnerType: "boss", Experience: "lots",
-		Categories: []string{"jewellery"}, SocialURL: "javascript:alert(1)", Approach: "short"}
+		Categories: []string{"jewellery"}, SocialURL: "javascript:alert(1)", Approach: strings.Repeat("x", 2001)}
 	f := fieldsOf(t, bad.validate())
 	for _, k := range []string{"name", "phone", "email", "city", "state", "partnerType", "experience", "categories", "socialUrl", "approach"} {
 		require.Contains(t, f, k)
@@ -148,6 +149,11 @@ func TestApplicationValidation(t *testing.T) {
 		a.PartnerType = v
 		require.NoError(t, a.validate(), v)
 	}
+
+	a = good()
+	a.Approach = ""
+	require.NoError(t, a.validate(), "the website does not ask it any more")
+	require.Equal(t, approachNotAsked, a.Approach)
 
 	a = good()
 	a.Company = "Line one\x00"

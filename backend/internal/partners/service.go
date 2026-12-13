@@ -217,11 +217,18 @@ func (a *Application) validate() error {
 	if a.SocialURL, ok = cleanURL(a.SocialURL); !ok {
 		f["socialUrl"] = "Enter a web address, like https://instagram.com/yourname."
 	}
-	if a.Approach, ok = cleanText(a.Approach, 10, 2000); !ok {
-		f["approach"] = "Tell us how you plan to reach businesses (10 to 2,000 characters)."
+	// The website no longer asks this; the column still needs an answer.
+	if a.Approach, ok = cleanText(a.Approach, 0, 2000); !ok {
+		f["approach"] = "Use up to 2,000 characters."
+	} else if len(a.Approach) < 10 {
+		a.Approach = approachNotAsked
 	}
 	return apperr.Fields(f)
 }
+
+// approachNotAsked is stored (and shown in the console) when the website
+// sent no answer.
+const approachNotAsked = "Not asked on the form."
 
 func nullIfEmpty(s string) *string {
 	if s == "" {
