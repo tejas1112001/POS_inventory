@@ -114,6 +114,25 @@ func TestFakeProvider(t *testing.T) {
 	require.NoError(t, err, "only the next call fails")
 }
 
+func TestRazorpayInvoicesAndCheckoutKey(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/invoices" || r.URL.Query().Get("subscription_id") != "sub_1" {
+			w.WriteHeader(404)
+			return
+		}
+		_, _ = io.WriteString(w, `{"entity":"collection","count":1,"items":[{"id":"inv_1","subscription_id":"sub_1","status":"paid",
+			"amount":49900,"amount_paid":49900,"currency":"INR","issued_at":1797154113,"paid_at":1797171405,"short_url":"https://rzp.io/rzp/x","notes":[]}]}`)
+	}))
+	defer srv.Close()
+	r := NewRazorpay(RazorpayConfig{KeyID: "rzp_test_key", KeySecret: "key-secret-xyz", BaseURL: srv.URL})
+	invs, err := r.SubscriptionInvoices(context.Background(), "sub_1")
+	require.NoError(t, err)
+	require.Equal(t, []Invoice{{ID: "inv_1", SubscriptionID: "sub_1", AmountMinor: 49900, AmountPaidMinor: 49900, Currency: "INR", Status: "paid",
+		IssuedAt: tp(time.Unix(1797154113, 0).UTC()), PaidAt: tp(time.Unix(1797171405, 0).UTC()), ShortURL: "https://rzp.io/rzp/x"}}, invs)
+	require.Equal(t, "rzp_test_key", r.CheckoutKey())
+	require.Empty(t, NewFake(secret, "").CheckoutKey())
+}
+
 func TestRazorpayClient(t *testing.T) {
 	var gets atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

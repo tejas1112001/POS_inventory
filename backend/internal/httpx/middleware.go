@@ -176,11 +176,17 @@ func Recover(next http.Handler) http.Handler {
 
 // CSPs (OPERATIONS §7).
 const (
-	cspAPI      = "default-src 'none'; frame-ancestors 'none'"
-	cspStrict   = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
-	cspTenant   = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+	cspAPI    = "default-src 'none'; frame-ancestors 'none'"
+	cspStrict = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+	cspTenant = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+	// cspBilling is cspTenant plus Razorpay's payment popup (checkout.js,
+	// its frames and calls). Only the shop's /billing page has it.
+	cspBilling  = cspTenant + "; script-src 'self' https://checkout.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com"
 	permsPolicy = "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), interest-cohort=()"
 )
+
+// billingPath is the shop page that opens the payment popup.
+const billingPath = "/billing"
 
 // CSPStrict is the policy of the admin console and the main address.
 const CSPStrict = cspStrict
@@ -212,6 +218,11 @@ func SecureHeaders(hsts bool) func(http.Handler) http.Handler {
 				h.Set("Cache-Control", "no-store")
 			case HostFrom(r.Context()).Kind == HostTenant:
 				h.Set("Content-Security-Policy", cspTenant)
+				if strings.TrimSuffix(r.URL.Path, "/") == billingPath {
+					h.Set("Content-Security-Policy", cspBilling)
+					// A bank's window reports back to the popup.
+					h.Set("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
+				}
 			default:
 				h.Set("Content-Security-Policy", cspStrict)
 			}

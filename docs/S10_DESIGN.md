@@ -39,7 +39,7 @@ Common rules for every item: S4b design (Inter, navy/slate/blue, 100dvh), kit co
 
 **What**: every hour, fetch each live subscription from Razorpay and compare status, plan and period end with ours; list differences; alert when webhooks go quiet.
 
-**How**: report only — no automatic fixes (an operator applies a fix from the console with the existing actions). Drift rows are shown on Billing → "Drift" and counted in a metric; a Prometheus alert and a platform-inbox email fire when there are live subscriptions but no webhook for 24 hours (configurable), or when drift persists two runs in a row.
+**How**: a paid subscription (or a payment method set up in a trial) that we missed is applied, so a lost webhook never leaves a paid shop inactive (changed 2026-12-13, `internal/billing/pull.go`). Everything else is report only (an operator applies a fix from the console with the existing actions). Drift rows are shown on Billing → "Drift" and counted in a metric; a Prometheus alert and a platform-inbox email fire when there are live subscriptions but no webhook for 24 hours (configurable), or when drift persists two runs in a row.
 **Data**: **D2** `platform.billing_drift` (tenant, field, ours, theirs, first_seen, last_seen, resolved_at).
 **Permissions**: `billing:view` to see drift.
 **Risks**: Razorpay API rate limits (one fetch per subscription per hour, spread out); false alarms in quiet periods (threshold).

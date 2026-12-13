@@ -1,6 +1,6 @@
 # Razorpay test-mode checklist
 
-Status: **not run yet** (no Razorpay keys). Step 16 was built and tested against the fake provider (`internal/billing/fake.go`), which sends signed events shaped like Razorpay's. The real client (`internal/billing/razorpay.go`) follows Razorpay's documentation but has never talked to Razorpay. Run this list once test keys exist and write the results in the **Result** lines.
+Status: **started 2026-12-13.** Keys, plans, checkout, the payment popup and the server's own payment check work in test mode. Not tested: webhooks (none arrived through a temporary tunnel), renewals, failed renewals, cancellations. Step 16 was built and tested against the fake provider (`internal/billing/fake.go`), which sends signed events shaped like Razorpay's. The real client (`internal/billing/razorpay.go`) follows Razorpay's documentation first talked to Razorpay on 2026-12-13. Run this list and write the results in the **Result** lines.
 
 The questions come from BILLING_DESIGN §10. R1 to R6 change code paths and must be answered before billing goes live. R7 to R11 are listed at the end.
 
@@ -32,7 +32,7 @@ Also look at the app logs (`docker compose … logs app`): provider call failure
 
 | # | Check | Expected | Result |
 |---|---|---|---|
-| C1 | Checkout creates the customer (`POST /v1/customers`, `fail_existing=0`) and the subscription (`POST /v1/subscriptions`, `notes.tenant_id`, `start_at` at trial end) | 200; the stored `provider_subscription_id` starts with `sub_`; the returned `short_url` opens Razorpay's payment page | |
+| C1 | Checkout creates the customer (`POST /v1/customers`, `fail_existing=0`) and the subscription (`POST /v1/subscriptions`, `notes.tenant_id`, `start_at` at trial end) | 200; the stored `provider_subscription_id` starts with `sub_`; the returned `short_url` opens Razorpay's payment page |2026-12-13: checkout from a shop in trial returned 200; the customer, the `sub_` ID, `notes.tenant_id` and `start_at` = trial end are right at Razorpay. The hosted `short_url` page shows "Hosted page is not available"; the popup (checkout.js) works. Popup, card 4718 6091 0820 4366, bank page → Success: a shop in trial became `authenticated` (₹5 refundable), a read-only shop became active at once with a paid ₹499 invoice, without any webhook |
 | C2 | A second checkout before paying | Reuses the stored customer and creates a new subscription; the first stays `created` at Razorpay (clean-up can wait for reconcile). Separately: a new tenant whose email already has a Razorpay customer gets that customer back (`fail_existing=0`) | |
 | C3 | Console cancel (`POST /v1/subscriptions/:id/cancel`, `cancel_at_cycle_end` 0 and 1) | 200 both ways | |
 | C4 | Webhook payload shape: `payload.subscription.entity`, `payload.payment.entity.invoice_id` on `subscription.charged`, `notes` as `{}` or `[]` | Parsed (`outcome` is not `rejected`) | |

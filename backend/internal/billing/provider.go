@@ -27,7 +27,8 @@ type Subscription struct {
 	Status       string
 	PlanID       string
 	CustomerID   string
-	ShortURL     string // hosted checkout / payment link
+	ShortURL     string     // hosted checkout / payment link
+	StartAt      *time.Time // first charge; nil: at payment
 	CurrentStart *time.Time
 	CurrentEnd   *time.Time
 	PaidCount    int
@@ -41,6 +42,11 @@ type Provider interface {
 	CreateSubscription(ctx context.Context, req CreateSubscriptionReq) (Subscription, error)
 	CancelSubscription(ctx context.Context, subID string, atPeriodEnd bool) error
 	FetchSubscription(ctx context.Context, subID string) (Subscription, error)
+	// SubscriptionInvoices lists a subscription's invoices.
+	SubscriptionInvoices(ctx context.Context, subID string) ([]Invoice, error)
+	// CheckoutKey is the public key the browser opens the payment popup
+	// with ("": no popup, the browser goes to ShortURL).
+	CheckoutKey() string
 	// ChangePlan moves a subscription to another provider plan, now or at
 	// the end of the current billing cycle (S10 item 2).
 	ChangePlan(ctx context.Context, subID, planID string, atCycleEnd bool) (Subscription, error)

@@ -326,26 +326,35 @@ func (s *Service) apply(ctx context.Context, tx tenancy.PlatformTx, ev Event, no
 	if !ev.Type.IsSubscriptionEvent() {
 		return res.Outcome, r.tenantID, nil
 	}
+	if err := s.save(ctx, tx, r, res, ev); err != nil {
+		return "", "", err
+	}
+	return res.Outcome, r.tenantID, nil
+}
+
+// save writes what Apply decided for a subscription event: the
+// subscription, the tenant's status, the audit row and the notices.
+func (s *Service) save(ctx context.Context, tx tenancy.PlatformTx, r subRow, res Result, ev Event) error {
 	plan, err := saveSub(ctx, tx, r, res.Sub)
 	if err != nil {
-		return "", "", err
+		return err
 	}
 	before, after, err := SyncTenant(ctx, tx, r.tenantID, res.Sub.Status, plan)
 	if err != nil {
-		return "", "", err
+		return err
 	}
 	if err := Audit(ctx, tx, AuditEntry{Actor: providerSystemUser + s.Provider.Name(), Action: "billing." + string(ev.Type),
 		Tenant: r.tenantID, Target: res.Sub.ProviderSubID,
 		Before: map[string]any{"subscription": r.Status, "tenant": before},
 		After:  map[string]any{"subscription": res.Sub.Status, "tenant": after, "event_id": ev.ID}}); err != nil {
-		return "", "", err
+		return err
 	}
 	for _, n := range res.Notices {
 		if _, err := Notify(ctx, tx, r.tenantID, n, noticeData(res.Sub, ev)); err != nil {
-			return "", "", err
+			return err
 		}
 	}
-	return res.Outcome, r.tenantID, nil
+	return nil
 }
 
 // noticeData is the template data a notice needs (dates and the link to

@@ -118,8 +118,8 @@ export default function Billing() {
   );
 }
 
-// Drift lists where our subscription and the provider's differ. Report
-// only: fix with the tenant's billing actions.
+// Drift lists where our subscription and the provider's differ. A missed
+// payment is applied by itself; fix the rest with the tenant's billing actions.
 function Drift({ report, open }) {
   const cols = [
     { key: 'slug', label: 'Tenant', render: (r) => <span className="mono">{r.slug}</span> },

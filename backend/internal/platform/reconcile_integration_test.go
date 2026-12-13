@@ -106,6 +106,45 @@ func TestBillingReconcile(t *testing.T) {
 	require.Empty(t, open(id))
 	require.Positive(t, r.Resolved)
 
+	// A payment whose webhooks were lost: the reconcile activates the shop,
+	// records the invoice, and reports no difference.
+	lost := e.newTenant(t, s, "reconcile-lost")
+	ls, err := e.fake.CreateSubscription(ctx, billing.CreateSubscriptionReq{TenantID: lost, PlanID: "plan_fake_rcone"})
+	require.NoError(t, err)
+	_, err = admin.Exec(ctx, `UPDATE platform.subscriptions SET provider_subscription_id = $2, provider = 'fake', provider_status = 'created' WHERE tenant_id = $1`, lost, ls.ID)
+	require.NoError(t, err)
+	run()
+	require.Empty(t, open(lost), "not paid yet")
+	paidAt := time.Now().UTC().Truncate(time.Second)
+	e.fake.SetStatus(ls.ID, "active", &start, &end, 1)
+	e.fake.AddInvoice(ls.ID, billing.Invoice{ID: "inv_rc_lost", SubscriptionID: ls.ID, AmountMinor: 10000, AmountPaidMinor: 10000, Currency: "INR", Status: "paid", IssuedAt: &paidAt, PaidAt: &paidAt})
+	r = run()
+	require.Equal(t, 1, r.Fixed)
+	require.Empty(t, open(lost))
+	var subSt, tenSt, invSt string
+	require.NoError(t, admin.QueryRow(ctx, `SELECT s.status, t.status, (SELECT i.status FROM platform.invoices i WHERE i.provider_invoice_id = 'inv_rc_lost' AND i.tenant_id = t.id)
+		FROM platform.subscriptions s JOIN platform.tenants t ON t.id = s.tenant_id WHERE t.id = $1`, lost).Scan(&subSt, &tenSt, &invSt))
+	require.Equal(t, []string{"active", "active", "paid"}, []string{subSt, tenSt, invSt})
+	require.Zero(t, run().Fixed, "fixed once")
+
+	// The shop is active but its invoice was not ready at that moment: a
+	// later run stores it (partner commissions are counted from it).
+	_, err = admin.Exec(ctx, `DELETE FROM platform.invoices WHERE provider_invoice_id = 'inv_rc_lost'`)
+	require.NoError(t, err)
+	require.Zero(t, run().Fixed)
+	var stored int
+	require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM platform.invoices WHERE provider_invoice_id = 'inv_rc_lost' AND status = 'paid'`).Scan(&stored))
+	require.Equal(t, 1, stored)
+
+	// Immediate cancellation by an operator stays: a cancelled subscription
+	// is never switched back on.
+	require.NoError(t, e.fake.CancelSubscription(ctx, ls.ID, false))
+	_, err = admin.Exec(ctx, `UPDATE platform.subscriptions SET status = 'cancelled', updated_at = now() WHERE tenant_id = $1`, lost)
+	require.NoError(t, err)
+	require.Zero(t, run().Fixed)
+	require.NoError(t, admin.QueryRow(ctx, `SELECT status FROM platform.subscriptions WHERE tenant_id = $1`, lost).Scan(&subSt))
+	require.Equal(t, "cancelled", subSt)
+
 	// The console report (billing:view).
 	rep := e.do(req{method: "GET", path: "/billing/drift", token: s.token})
 	require.Equal(t, 200, rep.Code, rep.Raw)

@@ -571,3 +571,126 @@ func TestCheckoutNeverActivatesUntilTheWebhook(t *testing.T) {
 	require.Equal(t, 200, get(t, tenants[ro].Host, "/api/billing/subscription", rtok).Code)
 	require.Equal(t, "critical", list(t, get(t, tenants[ro].Host, "/api/notifications/banners", rtok))[0]["level"])
 }
+
+// The payment popup: the server asks the provider itself, so a shop is
+// activated without any webhook, and only when the provider says it paid.
+func TestConfirmAsksTheProvider(t *testing.T) {
+	ctx := context.Background()
+	buyable(t)
+	l := billingTenant(t, "bill-pop")
+	other := billingTenant(t, "bill-pop-other")
+	otherBefore := subOf(t, other)
+	tok, _ := ownerLogin(t, l)
+	host := tenants[l].Host
+	fake := theApp.Billing().Provider.(*billing.Fake)
+	post := func(path string, body any) resp {
+		return do(t, rq{method: "POST", host: host, path: path, token: tok, body: body})
+	}
+	view := func() map[string]any {
+		v := get(t, host, "/api/billing/subscription", tok)
+		require.Equal(t, 200, v.Code, v.Raw)
+		return v.Body
+	}
+	plan := map[string]any{"planCode": "pro_test"}
+
+	require.Equal(t, "waiting", post("/api/billing/confirm", nil).Body["state"], "no checkout yet")
+	require.Equal(t, true, view()["canSubscribe"])
+
+	c := post("/api/billing/checkout", plan)
+	require.Equal(t, 200, c.Code, c.Raw)
+	sub := c.Body["subscriptionId"].(string)
+	require.Equal(t, tenants[l].OwnerEmail, c.Body["email"])
+	require.Contains(t, c.Body, "keyId")
+	require.Equal(t, sub, post("/api/billing/checkout", plan).Body["subscriptionId"], "an unpaid checkout is used again")
+	require.Equal(t, true, view()["canSubscribe"], "opened, not paid")
+
+	// Not paid: saying so changes nothing.
+	r := post("/api/billing/confirm", map[string]any{"state": "active", "razorpay_payment_id": "pay_x"})
+	require.Equal(t, 200, r.Code, r.Raw)
+	require.Equal(t, "waiting", r.Body["state"])
+	require.Equal(t, "trialing", subOf(t, l).Status)
+
+	// Payment set up in the trial: the trial runs on, nothing to buy.
+	fake.SetStatus(sub, "authenticated", nil, nil, 0)
+	require.Equal(t, "scheduled", post("/api/billing/confirm", nil).Body["state"])
+	require.Equal(t, "trialing", subOf(t, l).Status)
+	v := view()
+	require.Equal(t, false, v["canSubscribe"])
+	require.Equal(t, true, v["paymentReady"])
+
+	// Paid, and no webhook ever comes.
+	start := time.Now().UTC().Truncate(time.Second)
+	end := start.Add(30 * 24 * time.Hour)
+	fake.SetStatus(sub, "active", &start, &end, 1)
+	fake.AddInvoice(sub, billing.Invoice{ID: "inv_pop_1", SubscriptionID: sub, AmountMinor: 49900, AmountPaidMinor: 49900, Currency: "INR",
+		Status: "paid", IssuedAt: &start, PaidAt: &start})
+	fake.AddInvoice(sub, billing.Invoice{ID: "inv_pop_2", SubscriptionID: sub, AmountMinor: 49900, Currency: "INR", Status: "issued"})
+	require.Equal(t, "active", post("/api/billing/confirm", nil).Body["state"])
+	s := subOf(t, l)
+	require.Equal(t, "active", s.Status)
+	require.Equal(t, "active", s.Tenant)
+	require.Equal(t, end, s.PeriodEnd.UTC())
+	require.Equal(t, 200, post("/api/billing/confirm", nil).Code, "asking again is fine")
+	var invoices, audits int
+	require.NoError(t, admin(t).QueryRow(ctx, `SELECT count(*) FROM platform.invoices WHERE tenant_id = $1 AND status = 'paid'`, tenants[l].ID).Scan(&invoices))
+	require.Equal(t, 1, invoices)
+	require.NoError(t, admin(t).QueryRow(ctx, `SELECT count(*) FROM platform.platform_audit_log WHERE target_tenant = $1
+		AND action = 'billing.subscription.activated'`, tenants[l].ID).Scan(&audits))
+	require.Equal(t, 1, audits, "applied once")
+
+	// The webhook arriving late adds nothing.
+	require.Equal(t, 200, send(t, billing.FakeEvent{Type: billing.EvCharged, SubscriptionID: sub, PlanID: "plan_fake_pro", Status: "active",
+		CreatedAt: start.Add(-time.Minute), CurrentStart: &start, CurrentEnd: &end, PaidCount: 1, InvoiceID: "inv_pop_1", AmountMinor: 49900}))
+	require.NoError(t, admin(t).QueryRow(ctx, `SELECT count(*) FROM platform.invoices WHERE tenant_id = $1`, tenants[l].ID).Scan(&invoices))
+	require.Equal(t, 1, invoices)
+	require.Equal(t, "active", subOf(t, l).Status)
+	require.Equal(t, otherBefore, subOf(t, other), "other shops untouched")
+
+	// Staff without billing rights cannot ask.
+	createUser(t, l, tok, "cashier@bill-pop.test", "biller", "cashier-bill-pop-1")
+	btok, _ := login(t, l, "cashier@bill-pop.test", "cashier-bill-pop-1")
+	require.Equal(t, 403, do(t, rq{method: "POST", host: host, path: "/api/billing/confirm", token: btok}).Code)
+}
+
+// A read-only shop that paid without the webhook: opening a new checkout
+// finds the payment instead of charging again.
+func TestCheckoutFindsALostPayment(t *testing.T) {
+	buyable(t)
+	l := billingTenant(t, "bill-lost")
+	setSub(t, l, `status = 'read_only', trial_end = now() - interval '2 days'`)
+	setTenant(t, l, `status = 'read_only'`)
+	tok, _ := ownerLogin(t, l)
+	checkout := func() resp {
+		return do(t, rq{method: "POST", host: tenants[l].Host, path: "/api/billing/checkout", token: tok, body: map[string]any{"planCode": "pro_test"}})
+	}
+	first := checkout()
+	require.Equal(t, 200, first.Code, first.Raw)
+	fake := theApp.Billing().Provider.(*billing.Fake)
+	start := time.Now().UTC().Truncate(time.Second)
+	end := start.Add(30 * 24 * time.Hour)
+	fake.SetStatus(first.Body["subscriptionId"].(string), "active", &start, &end, 1)
+	again := checkout()
+	require.Equal(t, 409, again.Code, again.Raw)
+	require.Equal(t, "active", subOf(t, l).Status)
+	require.Equal(t, "active", subOf(t, l).Tenant)
+}
+
+// An unpaid checkout that no longer fits (the trial was extended) is
+// replaced and cancelled at the provider.
+func TestCheckoutReplacesAnOutdatedOne(t *testing.T) {
+	buyable(t)
+	l := billingTenant(t, "bill-stale")
+	tok, _ := ownerLogin(t, l)
+	checkout := func() string {
+		r := do(t, rq{method: "POST", host: tenants[l].Host, path: "/api/billing/checkout", token: tok, body: map[string]any{"planCode": "pro_test"}})
+		require.Equal(t, 200, r.Code, r.Raw)
+		return r.Body["subscriptionId"].(string)
+	}
+	first := checkout()
+	setSub(t, l, `trial_end = trial_end + interval '10 days'`)
+	second := checkout()
+	require.NotEqual(t, first, second)
+	cancelled, atEnd := theApp.Billing().Provider.(*billing.Fake).Cancelled(first)
+	require.True(t, cancelled)
+	require.False(t, atEnd)
+}
