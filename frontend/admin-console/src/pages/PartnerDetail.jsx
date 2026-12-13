@@ -84,6 +84,7 @@ export default function PartnerDetail() {
           <Facts
             items={[
               ['Email', p.email],
+              ['Email verified', p.emailVerifiedAt ? formatDateTime(p.emailVerifiedAt) : 'No (applied before email codes)'],
               ['Mobile', p.phone],
               ['Location', `${p.city}, ${p.state}`],
               ['Partner type', PARTNER_TYPE[p.partnerType] || p.partnerType],

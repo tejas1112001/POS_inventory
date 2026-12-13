@@ -261,7 +261,8 @@ All approved (Q-6, 2026-10-15). "FE" = frontend change needed.
 | GET | `/api/notifications/banners` | 🔑 | Active platform banners + billing banner |
 | POST | `/api/notifications/:id/dismiss` | 🔑 | Per-user dismissal |
 | GET | `/api/billing/subscription` | billing:view | Plan, status, usage vs limits, invoices |
-| POST | `/api/billing/checkout` | billing:manage | Creates/returns Razorpay subscription link (`short_url`) |
+| POST | `/api/billing/checkout` | billing:manage | Creates (or returns the started, unpaid) Razorpay subscription: `{url, keyId, subscriptionId, email}` for the payment popup; `409` when already paid |
+| POST | `/api/billing/confirm` | billing:manage | Empty body. The server asks Razorpay about the shop's own subscription and applies a payment: `{state: active, scheduled or waiting}`. Allowed while read-only; 30 a minute per user |
 | POST | `/api/products/import` | products:import (+ plan limit) | CSV import, see §5.1.1 |
 | GET | `/api/products/import/template` | products:import | Sample CSV (header row + one example row) |
 | GET | `/api/warehouses`, POST, PUT/:id, DELETE/:id | stores:view / create / edit / delete | `{name,address,status}`; DELETE is a soft delete (C-12) |

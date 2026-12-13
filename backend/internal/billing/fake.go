@@ -26,6 +26,7 @@ type Fake struct {
 	subs    map[string]*Subscription
 	cancels map[string]bool   // subscription ID → at period end
 	pending map[string]string // subscription ID → plan scheduled for cycle end
+	invs    map[string][]Invoice
 	// FailNext makes the next call return this error (tests).
 	FailNext error
 }
@@ -37,7 +38,7 @@ func NewFake(secret []byte, payBase string) *Fake {
 	}
 	var tag [3]byte
 	_, _ = rand.Read(tag[:])
-	return &Fake{Secret: secret, PayBase: payBase, run: hex.EncodeToString(tag[:]), subs: map[string]*Subscription{}, cancels: map[string]bool{}, pending: map[string]string{}}
+	return &Fake{Secret: secret, PayBase: payBase, run: hex.EncodeToString(tag[:]), subs: map[string]*Subscription{}, cancels: map[string]bool{}, pending: map[string]string{}, invs: map[string][]Invoice{}}
 }
 
 // Name implements Provider.
@@ -71,7 +72,7 @@ func (f *Fake) CreateSubscription(_ context.Context, q CreateSubscriptionReq) (S
 		return Subscription{}, err
 	}
 	id := f.id("sub")
-	s := &Subscription{ID: id, Status: "created", PlanID: q.PlanID, CustomerID: q.CustomerID, ShortURL: f.PayBase + id}
+	s := &Subscription{ID: id, Status: "created", PlanID: q.PlanID, CustomerID: q.CustomerID, ShortURL: f.PayBase + id, StartAt: q.StartAt}
 	f.mu.Lock()
 	f.subs[id] = s
 	f.mu.Unlock()
@@ -168,6 +169,26 @@ func (f *Fake) FetchSubscription(_ context.Context, subID string) (Subscription,
 	}
 	return *s, nil
 }
+
+// SubscriptionInvoices implements Provider.
+func (f *Fake) SubscriptionInvoices(_ context.Context, subID string) ([]Invoice, error) {
+	if err := f.fail(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]Invoice(nil), f.invs[subID]...), nil
+}
+
+// AddInvoice gives a fake subscription an invoice (tests).
+func (f *Fake) AddInvoice(subID string, inv Invoice) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.invs[subID] = append(f.invs[subID], inv)
+}
+
+// CheckoutKey implements Provider: the fake has no popup.
+func (f *Fake) CheckoutKey() string { return "" }
 
 // VerifyWebhook implements Provider with Razorpay's verification.
 func (f *Fake) VerifyWebhook(raw []byte, h http.Header) (Event, error) {

@@ -15,9 +15,10 @@ import (
 
 // Reconcile (S10 item 3, docs/S10_DESIGN.md §3): every hour each live
 // subscription is fetched from the provider and compared with ours:
-// provider status, plan and period end. Differences are recorded in
-// platform.billing_drift — report only, nothing is fixed here (an operator
-// uses the console's actions). The platform inbox gets one email per
+// provider status, plan and period end. A paid subscription we missed is
+// applied (pull.go), so the shop becomes active by itself. Every other
+// difference is recorded in platform.billing_drift — report only (an
+// operator uses the console's actions). The platform inbox gets one email per
 // difference seen in two runs in a row, and one a day while live
 // subscriptions exist but no verified webhook arrived for WebhookQuietAfter.
 
@@ -32,13 +33,16 @@ const (
 // ReconcileResult sums up one run.
 type ReconcileResult struct {
 	Checked, Drift, Resolved, FetchErrors, Alerts int
+	Fixed                                         int // paid subscriptions applied without their webhook
 	WebhooksQuiet                                 bool
 }
 
 // Subscriptions to check: every one with a provider subscription, except
 // those over on both sides.
 const qReconcileSubs = `SELECT s.tenant_id, s.provider_subscription_id, coalesce(s.provider_status, ''),
-		coalesce(p.razorpay_plan_id, ''), s.current_period_end
+		coalesce(p.razorpay_plan_id, ''), s.current_period_end, s.updated_at,
+		NOT EXISTS (SELECT 1 FROM platform.invoices i WHERE i.subscription_id = s.id AND i.status = 'paid'
+			AND coalesce(i.paid_at, i.issued_at) >= s.current_period_start - interval '2 days')
 	FROM platform.subscriptions s JOIN platform.plans p ON p.id = s.plan_id
 	JOIN platform.tenants t ON t.id = s.tenant_id
 	WHERE s.provider_subscription_id IS NOT NULL AND t.status <> 'deleted'
@@ -48,6 +52,8 @@ const qReconcileSubs = `SELECT s.tenant_id, s.provider_subscription_id, coalesce
 type reconcileSub struct {
 	tenantID, subID, status, plan string
 	periodEnd                     *time.Time
+	updatedAt                     time.Time
+	noInvoice                     bool // the paid invoice of this period is not stored yet
 }
 
 func (s *Service) quietAfter() time.Duration {
@@ -72,7 +78,7 @@ func (s *Service) RunReconcile(ctx context.Context) (ReconcileResult, error) {
 		defer rows.Close()
 		for rows.Next() {
 			var r reconcileSub
-			if err := rows.Scan(&r.tenantID, &r.subID, &r.status, &r.plan, &r.periodEnd); err != nil {
+			if err := rows.Scan(&r.tenantID, &r.subID, &r.status, &r.plan, &r.periodEnd, &r.updatedAt, &r.noInvoice); err != nil {
 				return err
 			}
 			subs = append(subs, r)
@@ -94,7 +100,20 @@ func (s *Service) RunReconcile(ctx context.Context) (ReconcileResult, error) {
 			case <-time.After(spacing):
 			}
 		}
-		diffs, ok := s.compare(ctx, r)
+		at := s.pullTime()
+		diffs, p, ok := s.compare(ctx, r)
+		if ok && p.pullable() && (len(diffs) > 0 || (r.noInvoice && p.paid())) {
+			var fixed bool
+			if fixed, err = s.applyPull(ctx, r.tenantID, p, at, r.updatedAt); err != nil {
+				if s.Log != nil {
+					s.Log.WarnContext(ctx, "reconcile pull failed", "tenant_id", r.tenantID, "err", err)
+				}
+				ok = false
+			} else if fixed {
+				res.Fixed++
+				diffs = nil
+			}
+		}
 		if !ok {
 			res.FetchErrors++
 			if s.Metrics != nil {
@@ -136,23 +155,24 @@ type diff struct{ field, ours, theirs string }
 
 // compare fetches one subscription and lists every field that differs
 // (nil when all agree). ok is false after a transient error.
-func (s *Service) compare(ctx context.Context, r reconcileSub) ([]diff, bool) {
+func (s *Service) compare(ctx context.Context, r reconcileSub) ([]diff, Subscription, bool) {
 	p, err := s.Provider.FetchSubscription(ctx, r.subID)
 	var apiErr *APIError
 	if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 {
-		return []diff{{DriftFetch, "exists", fmt.Sprintf("provider answered %d %s", apiErr.Status, apiErr.Code)}}, true
+		return []diff{{DriftFetch, "exists", fmt.Sprintf("provider answered %d %s", apiErr.Status, apiErr.Code)}}, p, true
 	}
 	if err != nil {
 		if s.Log != nil {
 			s.Log.WarnContext(ctx, "reconcile fetch failed", "tenant_id", r.tenantID, "err", err)
 		}
-		return nil, false
+		return nil, p, false
 	}
 	var out []diff
 	if p.Status != r.status {
 		out = append(out, diff{DriftStatus, r.status, p.Status})
 	}
-	if p.PlanID != "" && p.PlanID != r.plan {
+	// A checkout nobody has paid yet does not change the shop's plan.
+	if p.Status != provCreated && p.PlanID != "" && p.PlanID != r.plan {
 		out = append(out, diff{DriftPlan, r.plan, p.PlanID})
 	}
 	if p.CurrentEnd != nil && (r.periodEnd == nil || absDur(p.CurrentEnd.Sub(*r.periodEnd)) > time.Minute) {
@@ -162,7 +182,7 @@ func (s *Service) compare(ctx context.Context, r reconcileSub) ([]diff, bool) {
 		}
 		out = append(out, diff{DriftPeriodEnd, ours, p.CurrentEnd.UTC().Format(time.RFC3339)})
 	}
-	return out, true
+	return out, p, true
 }
 
 func absDur(d time.Duration) time.Duration {

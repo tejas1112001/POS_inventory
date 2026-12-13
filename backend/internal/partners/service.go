@@ -231,16 +231,25 @@ func nullIfEmpty(s string) *string {
 }
 
 // Apply stores a new application as pending and emails the applicant (and
-// the platform inbox).
-func (s *Service) Apply(ctx context.Context, in Application) error {
+// the platform inbox). proof is the code from RequestEmailCode.
+func (s *Service) Apply(ctx context.Context, in Application, proof EmailProof) error {
 	if err := in.validate(); err != nil {
 		return err
 	}
+	var ok bool
+	if proof.Code, ok = cleanEmailCode(proof.Code); !ok {
+		return apperr.Invalid("code", "Enter the 6-digit code from the email.")
+	}
+	var refused error
 	err := s.rw(ctx, func(tx tenancy.PlatformTx) error {
+		var err error
+		if refused, err = s.useEmailCode(ctx, tx, in.Email, proof); err != nil || refused != nil {
+			return err // a refusal commits, so the try counts
+		}
 		var id int64
 		if err := tx.QueryRow(ctx, `INSERT INTO platform.partners
-			(name, phone, email, city, state, partner_type, experience, company, categories, social_url, approach)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+			(name, phone, email, city, state, partner_type, experience, company, categories, social_url, approach, email_verified_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now()) RETURNING id`,
 			in.Name, in.Phone, in.Email, in.City, in.State, in.PartnerType, in.Experience,
 			nullIfEmpty(in.Company), in.Categories, nullIfEmpty(in.SocialURL), in.Approach).Scan(&id); err != nil {
 			return err
@@ -268,10 +277,13 @@ func (s *Service) Apply(ctx context.Context, in Application) error {
 		return nil
 	})
 	if isUnique(err, "") {
-		return apperr.Conflict(apperr.CodeConflict, "We already have an application with this email or mobile number. Our team will contact you, or write to us if you need help.")
+		return errAlreadyApplied()
 	}
 	if err != nil {
 		return err
+	}
+	if refused != nil {
+		return refused
 	}
 	s.mailQueued(ctx)
 	return nil

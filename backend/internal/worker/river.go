@@ -280,9 +280,9 @@ func (k *maintenanceWorker) Work(ctx context.Context, job *river.Job[maintenance
 			return nil
 		}
 		var r billing.ReconcileResult
-		if r, err = k.w.cfg.Billing.RunReconcile(ctx); err == nil && (r.Drift > 0 || r.FetchErrors > 0 || r.WebhooksQuiet) {
+		if r, err = k.w.cfg.Billing.RunReconcile(ctx); err == nil && (r.Drift > 0 || r.Fixed > 0 || r.FetchErrors > 0 || r.WebhooksQuiet) {
 			k.w.cfg.Log.WarnContext(ctx, "billing reconcile", slog.Int("checked", r.Checked), slog.Int("drift", r.Drift),
-				slog.Int("resolved", r.Resolved), slog.Int("fetch_errors", r.FetchErrors), slog.Bool("webhooks_quiet", r.WebhooksQuiet))
+				slog.Int("resolved", r.Resolved), slog.Int("fixed", r.Fixed), slog.Int("fetch_errors", r.FetchErrors), slog.Bool("webhooks_quiet", r.WebhooksQuiet))
 		}
 	case JobPartnerCommissions:
 		if k.w.cfg.Partners == nil {

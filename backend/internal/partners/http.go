@@ -105,7 +105,8 @@ func (h *HTTP) Mount(api chi.Router) {
 		r.Use(httpx.BodyLimit(bodyLimit))
 		r.Group(func(pub chi.Router) {
 			pub.Use(h.csrf)
-			pub.With(h.limiter("partner_apply", 5, time.Hour)).Post("/apply", h.apply)
+			pub.With(h.limiter("partner_apply_code", 10, time.Hour)).Post("/apply/code", h.applyCode)
+			pub.With(h.limiter("partner_apply", 30, time.Hour)).Post("/apply", h.apply) // room for mistyped codes
 			pub.With(h.limiter("partner_login", 10, time.Minute)).Post("/auth/login", h.login)
 			pub.With(h.limiter("partner_setup", 10, time.Minute)).Post("/auth/password/setup", h.setPassword)
 			pub.With(h.limiter("partner_forgot", 5, time.Hour)).Post("/auth/password/forgot", h.forgot)
@@ -123,9 +124,28 @@ func (h *HTTP) Mount(api chi.Router) {
 	})
 }
 
+// applyCode checks an application and emails a code to its address.
+func (h *HTTP) applyCode(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Application
+		Website string `json:"website"` // spam trap: people never fill it
+	}
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	if in.Website != "" {
+		httpx.WriteJSON(w, http.StatusOK, newCodeRequest())
+		return
+	}
+	out, err := h.svc.RequestEmailCode(r.Context(), in.Application)
+	respond(w, r, out, err)
+}
+
 func (h *HTTP) apply(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Application
+		EmailProof
 		Website string `json:"website"` // spam trap: people never fill it
 	}
 	if err := httpx.DecodeJSON(r, &in); err != nil {
@@ -136,7 +156,7 @@ func (h *HTTP) apply(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}
-	if err := h.svc.Apply(r.Context(), in.Application); err != nil {
+	if err := h.svc.Apply(r.Context(), in.Application, in.EmailProof); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}

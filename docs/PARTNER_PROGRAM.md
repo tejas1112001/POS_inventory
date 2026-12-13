@@ -6,7 +6,7 @@ People outside the company (agents, accountants, IT dealers, distributors) refer
 
 ## 1. Flow
 
-1. **Apply.** A visitor reads `/partners` and applies at `/partners/apply`. The application is stored with status `pending`. The applicant gets an acknowledgement email, and the inbox at `CONTACT_EMAIL` gets an alert.
+1. **Apply.** A visitor reads `/partners` and applies at `/partners/apply`. After the form they get a 6-digit code by email and enter it to prove the address is theirs. Only then is the application stored with status `pending`. The applicant gets an acknowledgement email, and the inbox at `CONTACT_EMAIL` gets an alert.
 2. **Review.** In the console (Partners › Applications), staff approve or reject the application.
    - Approval gives the partner an ID (`MBP` + 6 characters) and emails a one-time link to set a password, valid 7 days. The console also shows the link once, so staff can send it on WhatsApp.
    - Rejection sends a polite email. The reason stays internal.
@@ -62,6 +62,13 @@ Rule options:
   - Sessions use an opaque cookie `__Host-mbp` (HttpOnly, Secure, SameSite Strict) that lasts 7 days, or 24 hours idle.
   - After 10 failed logins an account locks for 15 minutes.
 - **Writes** need `X-Requested-With: fetch` and a same-origin `Origin`. Every endpoint is rate-limited.
+- **Email codes** for applications work for 10 minutes and once.
+  - After 5 wrong codes, the applicant must ask for a new one. An address gets at most one code a minute and 5 an hour.
+  - A code works only with the request ID held by the browser that asked for it, so nobody else can use up its tries.
+  - The mail worker makes the code when it sends the email. The database holds only its hash, and the hourly partner job deletes the rows after a day.
+  - The code email carries no applicant text, since the address may belong to someone else.
+  - The console shows **Email verified** on each application. Applications from before 00019 show "No".
+  - The mobile number is not verified; staff call it before approving.
 - **Set-password (7 days) and reset (1 hour) tokens** are one-time, hashed in the database, and sent in the URL fragment so they never reach server logs. Setting a password ends the partner's other sessions.
 - **Console permissions** (`platform/perms.go`):
 
@@ -78,7 +85,7 @@ Rule options:
 
 | Part | Files |
 | --- | --- |
-| Database | `backend/db/migrations/platform/00018_partners.sql`: partners, partner tokens and sessions, leads, commission rules (with the seeded launch rule), commissions, payouts, refund adjustments |
+| Database | `backend/db/migrations/platform/00018_partners.sql`: partners, partner tokens and sessions, leads, commission rules (with the seeded launch rule), commissions, payouts, refund adjustments. `00019_partner_email_codes.sql`: email codes, `partners.email_verified_at`. `00020_partner_types.sql`: the partner type list is checked in the code (`PartnerTypes`), not in the database |
 | Backend | `backend/internal/partners/` (service, admin, commissions, HTTP), `worker/partners.go`, `mailtmpl/partners.go` |
 | Wiring | `app/app.go`; `httpx/router.go` (`ApexAPI`); `platform/http.go` (`ConsoleModule`); `landing/forms.go` (`ref` on the demo form) |
 | Website | `landing/src/pages/Partners*.jsx`, `content/partners.js`, `lib/partnerApi.js`, `lib/referral.js`, `components/partners/FormKit.jsx` |
@@ -88,7 +95,8 @@ Rule options:
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/apply` | Public, 5 per hour per IP |
+| POST | `/apply/code` | Public, 10 per hour per IP. Checks the form and emails the code; returns `requestId` |
+| POST | `/apply` | Public, 30 per hour per IP. The form with `requestId` and `code` |
 | POST | `/auth/login`, `/auth/logout` | |
 | POST | `/auth/password/setup`, `/auth/password/forgot` | |
 | GET | `/me`, `/dashboard`, `/leads`, `/commissions`, `/payouts` | Partner cookie |
@@ -115,4 +123,4 @@ Rule options:
 - Refunds: whoever refunds a shop in the payment provider must also record it in Partners › Commissions.
 - Tax: check with the CA about TDS on commission payments and GST invoices from GST-registered partners.
 - Check the program text on `/partners` (benefits, FAQs) with the owner.
-- Make sure `CONTACT_EMAIL` and outgoing email work on the server, since partners get their set-password link by email. The console also shows the link.
+- Make sure `CONTACT_EMAIL` and outgoing email work on the server, since applicants need the emailed code to apply and partners get their set-password link by email. The console also shows the link.

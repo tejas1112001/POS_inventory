@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CircleCheck, LoaderCircle, Mail, PhoneCall, Send, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, CircleCheck, LoaderCircle, Mail, PhoneCall, Send, ShieldCheck } from 'lucide-react';
 import { categories, experienceLevels, indianStates, partnerTypes } from '@/content/partners';
 import { contact } from '@/content/site';
 import { cn } from '@/lib/cn';
@@ -37,12 +37,118 @@ const after = [
   { icon: PhoneCall, t: 'Start referring', d: 'Get your partner ID and referral link and add your first businesses.' },
 ];
 
+const waitText = (s) => (s > 90 ? `${Math.ceil(s / 60)} minutes` : `${s} seconds`);
+
+/** A 429 says how long to wait when the server does. */
+const codeErrorText = (err) =>
+  err.status === 429 && err.retryAfter ? `Please wait ${waitText(err.retryAfter)} before asking for another code.` : err.message;
+
+/** Step 2: the applicant enters the 6-digit code we emailed. */
+function CodeStep({ email, request, onSubmit, onResend, onBack }) {
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState('');
+  const [left, setLeft] = useState(0);
+  const titleRef = useRef(null);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    titleRef.current?.focus();
+  }, []);
+
+  // Countdown to the next resend, worked out from the clock so it stays
+  // right when the tab was in the background.
+  useEffect(() => {
+    const tick = () => setLeft(Math.max(0, Math.ceil((request.resendAt - Date.now()) / 1000)));
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [request]);
+
+  const fail = (msg) => {
+    setNote('');
+    setError(msg);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    if (!/^\d{6}$/.test(code)) {
+      fail('Enter the 6-digit code from the email.');
+      return;
+    }
+    setBusy('submit');
+    setError('');
+    try {
+      await onSubmit(code);
+    } catch (err) {
+      fail(err.fields?.code || err.message);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const resend = async () => {
+    if (busy || left > 0) return;
+    setBusy('resend');
+    setError('');
+    setNote('');
+    try {
+      await onResend();
+      setCode('');
+      setNote('We sent a new code. Use the newest email; older codes do not work.');
+    } catch (err) {
+      fail(codeErrorText(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <form noValidate onSubmit={submit} aria-busy={!!busy} className="flex flex-col gap-[18px]">
+      <div>
+        <h3 ref={titleRef} tabIndex={-1} className="text-lg font-extrabold text-ink outline-none">Check your email</h3>
+        <p className="mt-1.5 text-[15px] leading-relaxed text-body">
+          We sent a 6-digit code to <strong className="break-all text-ink">{email}</strong>. Enter it here to send your application. It works for{' '}
+          {request.expiresMinutes} minutes. If you do not see it, check your spam folder.
+        </p>
+      </div>
+      <Field id="pa-code" label="6-digit code" error={error}>
+        <input {...errProps('pa-code', error)} ref={inputRef} type="text" inputMode="numeric" autoComplete="one-time-code" value={code}
+          onChange={(e) => { setCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(''); }}
+          className={cn(inputCls(error), 'max-w-[240px] text-center text-xl font-bold tracking-[0.3em] sm:text-xl')} />
+      </Field>
+      <Alert kind="ok">{note}</Alert>
+      <Button type="submit" size="lg" disabled={!!busy} className="w-full font-bold">
+        {busy === 'submit' ? <LoaderCircle className="size-[18px] animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Send className="size-[18px]" aria-hidden="true" />}
+        {busy === 'submit' ? 'Sending your application…' : 'Verify and submit'}
+      </Button>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-sm">
+        <button type="button" onClick={onBack} disabled={!!busy} className={textBtnCls}>
+          <ArrowLeft className="size-4" aria-hidden="true" />
+          Change email or details
+        </button>
+        <button type="button" onClick={resend} disabled={!!busy || left > 0} className={textBtnCls}>
+          {busy === 'resend' ? 'Sending…' : left > 0 ? `Send a new code in ${left}s` : 'Send a new code'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+const textBtnCls =
+  'inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-semibold text-brand-strong underline underline-offset-2 hover:text-brand disabled:cursor-default disabled:text-muted disabled:no-underline';
+
 function ApplyForm() {
   const [v, setV] = useState(empty);
   const [errors, setErrors] = useState({});
   const [sending, setSending] = useState(false);
   const [formError, setFormError] = useState('');
   const [sent, setSent] = useState('');
+  const [request, setRequest] = useState(null); // the emailed code's request
+  const [codeStep, setCodeStep] = useState(false);
   const trapRef = useRef(null);
   const summaryRef = useRef(null);
   const sentRef = useRef(null);
@@ -63,6 +169,34 @@ function ApplyForm() {
     if (next.length) setErrors((er) => ({ ...er, categories: '' }));
   };
 
+  const payload = () => ({ ...v, phone: mobile(v.phone), website: trapRef.current?.value ?? '' });
+
+  const showErrors = (fields) => {
+    setErrors(fields);
+    requestAnimationFrame(() => summaryRef.current?.focus());
+  };
+
+  const sendCode = async () => {
+    const r = await api.post('/apply/code', payload());
+    const now = Date.now();
+    setRequest({ ...r, email: v.email.trim().toLowerCase(), resendAt: now + r.resendSeconds * 1000, expiresAt: now + r.expiresMinutes * 60000 });
+  };
+
+  const submitCode = async (code) => {
+    try {
+      await api.post('/apply', { ...payload(), requestId: request.requestId, code });
+      setSent(v.name.trim());
+    } catch (err) {
+      // A problem with the details, not the code: back to the form.
+      if (err.fields && !err.fields.code) {
+        setCodeStep(false);
+        showErrors(err.fields);
+        return;
+      }
+      throw err;
+    }
+  };
+
   const submit = async (e) => {
     e.preventDefault();
     if (sending) return;
@@ -72,18 +206,19 @@ function ApplyForm() {
       requestAnimationFrame(() => summaryRef.current?.focus());
       return;
     }
-    setSending(true);
     setFormError('');
+    // Back from the code step with the same email: the code still works.
+    if (request && request.email === v.email.trim().toLowerCase() && Date.now() < request.expiresAt - 60000) {
+      setCodeStep(true);
+      return;
+    }
+    setSending(true);
     try {
-      await api.post('/apply', { ...v, phone: mobile(v.phone), website: trapRef.current?.value ?? '' });
-      setSent(v.name.trim());
+      await sendCode();
+      setCodeStep(true);
     } catch (err) {
-      if (err.fields) {
-        setErrors(err.fields);
-        requestAnimationFrame(() => summaryRef.current?.focus());
-      } else {
-        setFormError(err.message);
-      }
+      if (err.fields) showErrors(err.fields);
+      else setFormError(codeErrorText(err));
     } finally {
       setSending(false);
     }
@@ -97,10 +232,14 @@ function ApplyForm() {
           Thank you, {sent}. Your application is received.
         </p>
         <p className="mt-2 text-[15px]">
-          We sent a confirmation to your email. Our team reviews it and gets back to you, usually within 2 working days.
+          Your email is verified and we sent you a confirmation. Our team reviews it and gets back to you, usually within 2 working days.
         </p>
       </div>
     );
+  }
+
+  if (codeStep) {
+    return <CodeStep email={v.email.trim()} request={request} onSubmit={submitCode} onResend={sendCode} onBack={() => setCodeStep(false)} />;
   }
 
   const failed = Object.entries(errors).filter(([, m]) => m);
@@ -235,9 +374,10 @@ function ApplyForm() {
         .
       </p>
       <Button type="submit" size="lg" disabled={sending} className="mt-[18px] w-full font-bold">
-        {sending ? <LoaderCircle className="size-[18px] animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Send className="size-[18px]" aria-hidden="true" />}
-        {sending ? 'Sending your application…' : 'Submit application'}
+        {sending ? <LoaderCircle className="size-[18px] animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Mail className="size-[18px]" aria-hidden="true" />}
+        {sending ? 'Sending the code…' : 'Continue'}
       </Button>
+      <p className="mt-3 text-center text-sm text-muted">Next, we email you a code to verify your address.</p>
     </form>
   );
 }

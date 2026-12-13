@@ -221,3 +221,11 @@ func TestLowStockEmail(t *testing.T) {
 	require.Equal(t, "1 item is low on stock at Asha General Stores", r.Subject)
 	require.NotContains(t, r.HTML, "javascript:")
 }
+
+func TestPartnerCodeEmail(t *testing.T) {
+	r, err := RenderPartnerCode(PartnerCode{PlatformName: "MintoBill", Code: "042917", Expires: "10 minutes"})
+	require.NoError(t, err)
+	require.NotContains(t, r.Subject, "042917")
+	golden(t, "partner_code", r)
+	checkSafe(t, r)
+}

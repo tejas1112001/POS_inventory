@@ -65,6 +65,7 @@ type rzSub struct {
 	Status       string          `json:"status"`
 	CurrentStart *int64          `json:"current_start"`
 	CurrentEnd   *int64          `json:"current_end"`
+	StartAt      *int64          `json:"start_at"`
 	PaidCount    int             `json:"paid_count"`
 	ShortURL     string          `json:"short_url"`
 	Notes        json.RawMessage `json:"notes"`
@@ -130,6 +131,15 @@ var invoiceStatus = map[string]string{
 	"cancelled": "cancelled", "expired": "expired", "deleted": "cancelled",
 }
 
+func (i rzInvoice) toInvoice() Invoice {
+	st, ok := invoiceStatus[i.Status]
+	if !ok {
+		st = "issued"
+	}
+	return Invoice{ID: i.ID, SubscriptionID: i.SubscriptionID, AmountMinor: i.Amount, AmountPaidMinor: i.AmountPaid,
+		Currency: strings.ToUpper(i.Currency), Status: st, IssuedAt: unix(i.IssuedAt), PaidAt: unix(i.PaidAt), ShortURL: i.ShortURL}
+}
+
 func parseRazorpay(raw []byte) (Event, error) {
 	var e rzEvent
 	if err := json.Unmarshal(raw, &e); err != nil || e.Event == "" || len(e.Event) > 100 {
@@ -146,15 +156,10 @@ func parseRazorpay(raw []byte) (Event, error) {
 		ev.TenantID = notesTenant(s.Notes)
 	}
 	if p := e.Payload.Invoice; p != nil && p.Entity.ID != "" {
-		i := p.Entity
-		st, ok := invoiceStatus[i.Status]
-		if !ok {
-			st = "issued"
-		}
-		ev.Invoice = &Invoice{ID: i.ID, SubscriptionID: i.SubscriptionID, AmountMinor: i.Amount, AmountPaidMinor: i.AmountPaid,
-			Currency: strings.ToUpper(i.Currency), Status: st, IssuedAt: unix(i.IssuedAt), PaidAt: unix(i.PaidAt), ShortURL: i.ShortURL}
+		inv := p.Entity.toInvoice()
+		ev.Invoice = &inv
 		if ev.SubscriptionID == "" {
-			ev.SubscriptionID = i.SubscriptionID
+			ev.SubscriptionID = inv.SubscriptionID
 		}
 	} else if p := e.Payload.Payment; p != nil && p.Entity.InvoiceID != "" && ev.Type == EvCharged {
 		// subscription.charged carries the payment; its invoice is paid.
@@ -293,7 +298,7 @@ func (r *Razorpay) CreateCustomer(ctx context.Context, t TenantRef) (string, err
 
 func (s rzSub) toSubscription() Subscription {
 	return Subscription{ID: s.ID, Status: s.Status, PlanID: s.PlanID, CustomerID: s.CustomerID, ShortURL: s.ShortURL,
-		CurrentStart: unix(s.CurrentStart), CurrentEnd: unix(s.CurrentEnd), PaidCount: s.PaidCount}
+		CurrentStart: unix(s.CurrentStart), CurrentEnd: unix(s.CurrentEnd), StartAt: unix(s.StartAt), PaidCount: s.PaidCount}
 }
 
 // CreateSubscription implements Provider.
@@ -348,6 +353,25 @@ func (r *Razorpay) FetchSubscription(ctx context.Context, subID string) (Subscri
 	}
 	return out.toSubscription(), nil
 }
+
+// SubscriptionInvoices implements Provider (the newest 100).
+func (r *Razorpay) SubscriptionInvoices(ctx context.Context, subID string) ([]Invoice, error) {
+	var out struct {
+		Items []rzInvoice `json:"items"`
+	}
+	if err := r.call(ctx, http.MethodGet, "/v1/invoices?count=100&subscription_id="+url.QueryEscape(subID), nil, &out); err != nil {
+		return nil, err
+	}
+	invs := make([]Invoice, 0, len(out.Items))
+	for _, i := range out.Items {
+		invs = append(invs, i.toInvoice())
+	}
+	return invs, nil
+}
+
+// CheckoutKey implements Provider: the key ID is public (Razorpay's
+// checkout.js sends it from the browser); the key secret never leaves here.
+func (r *Razorpay) CheckoutKey() string { return r.c.KeyID }
 
 // VerifyWebhook implements Provider.
 func (r *Razorpay) VerifyWebhook(raw []byte, h http.Header) (Event, error) {

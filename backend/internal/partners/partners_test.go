@@ -143,6 +143,12 @@ func TestApplicationValidation(t *testing.T) {
 		require.Contains(t, f, k)
 	}
 
+	for _, v := range PartnerTypes {
+		a = good()
+		a.PartnerType = v
+		require.NoError(t, a.validate(), v)
+	}
+
 	a = good()
 	a.Company = "Line one\x00"
 	require.Contains(t, fieldsOf(t, a.validate()), "company")
@@ -199,4 +205,16 @@ func TestCleanURLAndLike(t *testing.T) {
 	}
 	require.Equal(t, `%50\%\_x%`, likePattern(" 50%_x "))
 	require.Empty(t, likePattern("  "))
+}
+
+func TestCleanEmailCode(t *testing.T) {
+	for in, want := range map[string]string{"042917": "042917", " 042 917 ": "042917"} {
+		got, ok := cleanEmailCode(in)
+		require.True(t, ok, in)
+		require.Equal(t, want, got)
+	}
+	for _, in := range []string{"", "12345", "1234567", "12a456", "１２３４５６"} {
+		_, ok := cleanEmailCode(in)
+		require.False(t, ok, in)
+	}
 }

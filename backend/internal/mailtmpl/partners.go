@@ -48,3 +48,30 @@ func RenderPartnerNotice(platformName string, d PlatformUserNotice) (Rendered, e
 	text, html, err := render("platformnotice", v)
 	return Rendered{Subject: subject(v.Heading), Text: text, HTML: html}, err
 }
+
+// PartnerCode is the code that proves an applicant's email address.
+type PartnerCode struct {
+	PlatformName, Code, Expires string
+}
+
+type codeView struct {
+	page
+	Heading, Intro, Code, Expires, Ignore string
+}
+
+// RenderPartnerCode renders the email. The code is not in the subject, so
+// it does not show on a locked phone.
+func RenderPartnerCode(d PartnerCode) (Rendered, error) {
+	p := oneLine(d.PlatformName, 60)
+	v := codeView{
+		Heading: "Confirm your email address",
+		Intro:   "Enter this code on the " + p + " partner application page to finish your application.",
+		Code:    oneLine(d.Code, 12),
+		Expires: oneLine(d.Expires, 40),
+		Ignore:  "If you did not apply to the " + p + " partner program, ignore this email. Never share this code; our team will not ask for it.",
+	}
+	subj := subject("Your " + p + " partner application code")
+	v.page = page{Title: subj, Footnote: "Sent by the " + p + " partner program."}
+	text, html, err := render("code", v)
+	return Rendered{Subject: subj, Text: text, HTML: html}, err
+}

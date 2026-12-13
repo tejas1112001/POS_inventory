@@ -377,6 +377,17 @@ func TestSecureHeadersPerHost(t *testing.T) {
 	common(rec)
 	require.Equal(t, cspTenant, rec.Header().Get("Content-Security-Policy"))
 	require.Contains(t, rec.Body.String(), "spa", "SPA fallback for client routes")
+	require.NotContains(t, cspTenant, "razorpay")
+
+	// Only the shop's billing page may open the payment popup.
+	rec = h.do(t, "GET", "acme.pos.test", "/billing", nil, nil)
+	require.Equal(t, cspBilling, rec.Header().Get("Content-Security-Policy"))
+	require.Equal(t, "same-origin-allow-popups", rec.Header().Get("Cross-Origin-Opener-Policy"))
+	require.NotContains(t, strings.SplitN(strings.SplitN(cspBilling, "script-src", 2)[1], ";", 2)[0], "unsafe", "no inline scripts")
+	for _, p := range []string{"/", "/shop", "/billing/x"} {
+		require.Equal(t, cspTenant, h.do(t, "GET", "acme.pos.test", p, nil, nil).Header().Get("Content-Security-Policy"), p)
+	}
+	require.Equal(t, cspStrict, h.do(t, "GET", "admin.pos.test", "/billing", nil, nil).Header().Get("Content-Security-Policy"))
 
 	rec = h.do(t, "GET", "pos.test", "/", nil, nil)
 	require.Equal(t, cspStrict, rec.Header().Get("Content-Security-Policy"))

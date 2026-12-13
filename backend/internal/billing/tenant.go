@@ -41,6 +41,14 @@ func (a *TenantAPI) Mount(rt *rbac.Router) {
 	})).Handler
 	rt.Handle(http.MethodGet, "/billing/subscription", rbac.Require("billing", "view"), a.subscription)
 	rt.Handle(http.MethodPost, "/billing/checkout", rbac.Require("billing", "manage").ReadOnlyOK(), perUser(http.HandlerFunc(a.checkout)).ServeHTTP)
+	perUserConfirm := httprate.NewRateLimiter(30, time.Minute, httprate.WithKeyFuncs(func(r *http.Request) (string, error) {
+		p, _ := auth.PrincipalFrom(r.Context())
+		t, _ := tenancy.TenantFrom(r.Context())
+		return "confirm:" + t.ID + ":" + strconv.FormatInt(p.UserID, 10), nil
+	}), httprate.WithLimitHandler(func(w http.ResponseWriter, r *http.Request) {
+		httpx.WriteError(w, r, apperr.RateLimited(apperr.CodeRateLimited, time.Minute))
+	})).Handler
+	rt.Handle(http.MethodPost, "/billing/confirm", rbac.Require("billing", "manage").ReadOnlyOK(), perUserConfirm(http.HandlerFunc(a.confirm)).ServeHTTP)
 	rt.Handle(http.MethodGet, "/notifications/banners", rbac.Authenticated(), a.banners)
 	// Plan changes (S10 item 2).
 	rt.Handle(http.MethodGet, "/billing/plan-change", rbac.Require("billing", "manage"), a.previewChange)
@@ -96,7 +104,9 @@ type SubscriptionJSON struct {
 	GraceEnd          *time.Time    `json:"graceEnd"`
 	CancelAtPeriodEnd bool          `json:"cancelAtPeriodEnd"`
 	CancelledAt       *time.Time    `json:"cancelledAt"`
-	Subscribed        bool          `json:"subscribed"`
+	Subscribed        bool          `json:"subscribed"`   // a checkout was started at least once
+	CanSubscribe      bool          `json:"canSubscribe"` // checkout would be accepted now
+	PaymentReady      bool          `json:"paymentReady"` // in trial, payment set up: the plan starts at trial end
 	CheckoutURL       *string       `json:"checkoutUrl"`
 	BillingEnabled    bool          `json:"billingEnabled"`
 	Usage             Usage         `json:"usage"`
@@ -108,7 +118,7 @@ type SubscriptionJSON struct {
 const (
 	planCols = `p.code, p.name, p.price_minor, p.currency, p.billing_interval, p.trial_days, p.limits, p.features`
 	qMySub   = `SELECT s.status, t.status, ` + planCols + `, s.trial_end, s.current_period_end, s.grace_end,
-			s.cancel_at_period_end, s.cancelled_at, s.provider_subscription_id IS NOT NULL, s.checkout_short_url,
+			s.cancel_at_period_end, s.cancelled_at, coalesce(s.provider_subscription_id, ''), coalesce(s.provider_status, ''), s.checkout_short_url,
 			t.storage_bytes
 		FROM platform.subscriptions s JOIN platform.plans p ON p.id = s.plan_id JOIN platform.tenants t ON t.id = s.tenant_id
 		WHERE s.tenant_id = $1`
@@ -138,10 +148,11 @@ func (a *TenantAPI) subscription(w http.ResponseWriter, r *http.Request) {
 	err := a.Svc.Sessions.InPlatformTx(ctx, tenancy.TxOptions{Access: tenancy.ReadOnly}, func(tx tenancy.PlatformTx) error {
 		var limits, features []byte
 		var storage int64
+		var sub Sub
 		p := &out.Plan
 		err := tx.QueryRow(ctx, qMySub, t.ID).Scan(&out.Status, &out.TenantStatus, &p.Code, &p.Name, &p.PriceMinor, &p.Currency,
 			&p.Interval, &p.TrialDays, &limits, &features, &out.TrialEnd, &out.CurrentPeriodEnd, &out.GraceEnd,
-			&out.CancelAtPeriodEnd, &out.CancelledAt, &out.Subscribed, &out.CheckoutURL, &storage)
+			&out.CancelAtPeriodEnd, &out.CancelledAt, &sub.ProviderSubID, &sub.ProviderStatus, &out.CheckoutURL, &storage)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.NotFound()
 		}
@@ -149,6 +160,10 @@ func (a *TenantAPI) subscription(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		p.Limits, p.Features = limits, features
+		sub.Status = Status(out.Status)
+		out.Subscribed = sub.ProviderSubID != ""
+		out.CanSubscribe = out.BillingEnabled && CanCheckout(sub)
+		out.PaymentReady = sub.Status == Trialing && sub.ProviderStatus == provAuthenticated
 		out.Usage.StorageMB = (storage + (1<<20 - 1)) >> 20
 		rows, err := tx.Query(ctx, qMyInvoices, t.ID)
 		if err != nil {
@@ -200,9 +215,21 @@ type checkoutIn struct {
 	PlanCode string `json:"planCode"`
 }
 
-// CheckoutJSON is the answer to a checkout: where to pay.
+// CheckoutJSON is the answer to a checkout: what the payment popup needs,
+// or (keyId empty) the page to go to.
 type CheckoutJSON struct {
-	URL string `json:"url"`
+	URL            string `json:"url"`
+	KeyID          string `json:"keyId"` // public
+	SubscriptionID string `json:"subscriptionId"`
+	Email          string `json:"email"`
+}
+
+// sameStart reports whether two first-charge times are the same.
+func sameStart(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return absDur(a.Sub(*b)) < time.Minute
 }
 
 // totalCount is the number of billing cycles a mandate covers.
@@ -217,7 +244,8 @@ func totalCount(interval string) int {
 // provider customer if missing and a provider subscription for the plan,
 // stores its ID and link, and returns the link. It never changes the
 // subscription status: only a verified webhook does (BILLING_DESIGN §5).
-// A trial keeps running; the first charge is at its end.
+// A trial keeps running; the first charge is at its end. A checkout that
+// was started and not paid is used again when it still fits.
 func (a *TenantAPI) checkout(w http.ResponseWriter, r *http.Request) {
 	if a.Svc.Provider == nil {
 		httpx.WriteError(w, r, apperr.Unavailable())
@@ -235,7 +263,16 @@ func (a *TenantAPI) checkout(w http.ResponseWriter, r *http.Request) {
 	now := a.Svc.now()
 	var out CheckoutJSON
 	var providerSub string
-	err := a.Svc.Sessions.InPlatformTx(ctx, tenancy.TxOptions{Access: tenancy.ReadWrite}, func(tx tenancy.PlatformTx) error {
+	// An earlier checkout may have been paid without us hearing of it: ask
+	// first, so nobody pays twice.
+	prev, _, err := a.Svc.Pull(ctx, t.ID)
+	var apiErr *APIError
+	if err != nil && (!errors.As(err, &apiErr) || apiErr.Status >= 500) {
+		httpx.WriteError(w, r, a.providerErr(ctx, err))
+		return
+	}
+	var unused string // an unpaid checkout the new one replaces
+	err = a.Svc.Sessions.InPlatformTx(ctx, tenancy.TxOptions{Access: tenancy.ReadWrite}, func(tx tenancy.PlatformTx) error {
 		var planID int64
 		var providerPlan, interval string
 		err := tx.QueryRow(ctx, `SELECT id, razorpay_plan_id, billing_interval FROM platform.plans
@@ -253,12 +290,11 @@ func (a *TenantAPI) checkout(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		live := r.ProviderSubID != "" && r.ProviderStatus != "" && r.ProviderStatus != "created"
 		switch {
-		case live && (r.Status == Active || r.Status == PastDue || r.Status == Grace || r.Status == Trialing):
-			return apperr.Conflict(apperr.CodeInvalidState, "You already have a subscription. Use Change plan.")
 		case r.Status == Suspended:
 			return apperr.Conflict(apperr.CodeInvalidState, "This account is suspended. Use the payment link in the email.")
+		case !CanCheckout(r.Sub):
+			return apperr.Conflict(apperr.CodeInvalidState, "You already have a subscription. Use Change plan.")
 		}
 		var email, name string
 		if err := tx.QueryRow(ctx, `SELECT coalesce(billing_email, owner_email)::text, name FROM platform.tenants WHERE id = $1`, t.ID).
@@ -276,6 +312,14 @@ func (a *TenantAPI) checkout(w http.ResponseWriter, r *http.Request) {
 			start := *r.TrialEnd
 			req.StartAt = &start
 		}
+		out.KeyID, out.Email = a.Svc.Provider.CheckoutKey(), email
+		if prev.ID != "" && prev.ID == r.ProviderSubID && prev.Status == provCreated {
+			if prev.PlanID == providerPlan && sameStart(prev.StartAt, req.StartAt) {
+				out.URL, out.SubscriptionID = prev.ShortURL, prev.ID
+				return nil
+			}
+			unused = prev.ID
+		}
 		sub, err := a.Svc.Provider.CreateSubscription(ctx, req)
 		if err != nil {
 			return a.providerErr(ctx, err)
@@ -285,7 +329,7 @@ func (a *TenantAPI) checkout(w http.ResponseWriter, r *http.Request) {
 			WHERE id = $1`, r.id, a.Svc.Provider.Name(), customer, sub.ID, sub.ShortURL); err != nil {
 			return err
 		}
-		out.URL, providerSub = sub.ShortURL, sub.ID
+		out.URL, out.SubscriptionID, providerSub = sub.ShortURL, sub.ID, sub.ID
 		return Audit(ctx, tx, AuditEntry{Actor: "tenant_user:" + strconv.FormatInt(p.UserID, 10), Action: "billing.checkout", Tenant: t.ID, Target: sub.ID,
 			After: map[string]any{"plan": code, "plan_id": planID, "start_at": req.StartAt}})
 	})
@@ -293,10 +337,55 @@ func (a *TenantAPI) checkout(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
+	if providerSub == "" { // the started checkout, again
+		httpx.WriteJSON(w, http.StatusOK, out)
+		return
+	}
+	if unused != "" {
+		// Best effort, so its link cannot be paid by mistake later.
+		if err := a.Svc.Provider.CancelSubscription(ctx, unused, false); err != nil && a.Svc.Log != nil {
+			a.Svc.Log.WarnContext(ctx, "unpaid checkout not cancelled at the provider", slog.String("subscription", unused), slog.Any("err", err))
+		}
+	}
 	_ = a.Svc.Sessions.InTenantTx(ctx, t, tenancy.TxOptions{Access: tenancy.ReadWrite}, func(tx tenancy.TenantTx) error {
 		return audit.Write(ctx, tx, audit.Entry{ActorID: p.UserID, Action: "billing.checkout", Entity: "subscription",
 			EntityID: providerSub, After: map[string]any{"plan": code}, RequestID: httpx.RequestID(ctx), UserAgent: r.UserAgent()})
 	})
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// Payment states of ConfirmJSON.
+const (
+	payActive    = "active"    // paid: the plan is on
+	payScheduled = "scheduled" // payment set up, first charge at trial end
+	payWaiting   = "waiting"   // the provider has no payment yet
+)
+
+// ConfirmJSON is the answer to POST /api/billing/confirm.
+type ConfirmJSON struct {
+	State string `json:"state"`
+}
+
+// confirm is POST /api/billing/confirm: the browser calls it after the
+// payment popup. Nothing the browser says is trusted (it sends nothing):
+// the server asks the provider about the shop's own subscription.
+func (a *TenantAPI) confirm(w http.ResponseWriter, r *http.Request) {
+	if a.Svc.Provider == nil {
+		httpx.WriteError(w, r, apperr.Unavailable())
+		return
+	}
+	p, ok, err := a.Svc.Pull(r.Context(), tenantOf(r).ID)
+	if err != nil {
+		httpx.WriteError(w, r, a.providerErr(r.Context(), err))
+		return
+	}
+	out := ConfirmJSON{State: payWaiting}
+	switch {
+	case ok && p.paid():
+		out.State = payActive
+	case ok && p.Status == provAuthenticated && p.StartAt != nil && p.StartAt.After(a.Svc.now()):
+		out.State = payScheduled
+	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 

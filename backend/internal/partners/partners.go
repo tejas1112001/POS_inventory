@@ -31,8 +31,12 @@ import (
 var Categories = []string{"pharmacy", "grocery", "clothing", "footwear", "electronics", "cosmetics",
 	"hardware", "stationery", "gifts", "bakery", "sports", "general"}
 
-// PartnerTypes are the kinds of partner.
-var PartnerTypes = []string{"individual", "agency", "consultant", "accountant", "it_reseller", "distributor", "other"}
+// PartnerTypes are the kinds of partner. The form offers the first seven;
+// the last three were offered before and stay valid for the partners that
+// have them. Keep in step with landing/src/content/partners.js and the
+// console's lib/partners.js.
+var PartnerTypes = []string{"student", "professional", "freelancer", "agency", "accountant", "consultant", "distributor",
+	"individual", "it_reseller", "other"}
 
 // ExperienceLevels are the marketing experience choices.
 var ExperienceLevels = []string{"none", "lt1", "1to3", "3to5", "gt5"}

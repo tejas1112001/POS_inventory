@@ -9,8 +9,10 @@ export const CATEGORY = {
 };
 
 export const PARTNER_TYPE = {
-  individual: 'Individual', agency: 'Marketing agency', consultant: 'Consultant', accountant: 'Accountant',
-  it_reseller: 'IT dealer', distributor: 'Distributor', other: 'Other',
+  student: 'Students', professional: 'Working Professionals', freelancer: 'Freelancers', agency: 'Marketing Agencies',
+  accountant: 'Accountants & CA Firms', consultant: 'Business Consultants', distributor: 'Distributors & Resellers',
+  // No longer on the form; earlier applications have them.
+  individual: 'Individual', it_reseller: 'IT dealer', other: 'Other',
 };
 
 export const EXPERIENCE = { none: 'None', lt1: '< 1 year', '1to3': '1-3 years', '3to5': '3-5 years', gt5: '5+ years' };
