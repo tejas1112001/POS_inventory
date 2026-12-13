@@ -877,6 +877,8 @@ func (m *Mailer) deliverPlatformRow(ctx context.Context, r row) outcome {
 		return m.deliverPlatformUserNotice(ctx, r)
 	case partners.LinkTemplate:
 		return m.deliverPartnerLink(ctx, r)
+	case partners.CodeTemplate:
+		return m.deliverPartnerCode(ctx, r)
 	case partners.NoticeTemplate:
 		return m.deliverPartnerNotice(ctx, r)
 	default:

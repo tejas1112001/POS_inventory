@@ -388,6 +388,9 @@ func (s *Service) SyncCommissions(ctx context.Context) (SyncResult, error) {
 			return err
 		}
 		res.Expired = int(tag.RowsAffected())
+		if _, err := tx.Exec(ctx, `DELETE FROM platform.partner_email_codes WHERE created_at < $1`, s.now().Add(-emailCodeKeep)); err != nil {
+			return err
+		}
 		tag, err = tx.Exec(ctx, `UPDATE platform.partner_leads l SET status = 'subscribed', updated_at = now()
 			WHERE l.tenant_id IS NOT NULL AND l.status NOT IN ('subscribed','rejected')
 			  AND EXISTS (SELECT 1 FROM platform.invoices i WHERE i.tenant_id = l.tenant_id AND i.status = 'paid' AND i.amount_paid_minor > 0)`)

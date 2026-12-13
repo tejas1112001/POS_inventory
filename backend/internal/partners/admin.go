@@ -60,11 +60,14 @@ type Partner struct {
 	Unpaid      int64      `json:"unpaid"` // pending + approved
 	Paid        int64      `json:"paid"`
 	CreatedAt   time.Time  `json:"createdAt"`
+	// EmailVerifiedAt is when the applicant entered the emailed code (nil:
+	// applied before codes existed).
+	EmailVerifiedAt *time.Time `json:"emailVerifiedAt"`
 	// ReferralLink is set on the detail of an approved partner.
 	ReferralLink string `json:"referralLink,omitempty"`
 }
 
-const qPartners = `SELECT p.id, p.code, p.status, p.name, p.phone, p.email, p.city, p.state, p.partner_type, p.experience, p.company,
+const qPartners = `SELECT p.id, p.code, p.status, p.name, p.phone, p.email, p.email_verified_at, p.city, p.state, p.partner_type, p.experience, p.company,
 	p.categories, p.social_url, p.approach, p.review_note, u.email::text, p.reviewed_at, p.rule_id, p.password_hash IS NOT NULL, p.last_login_at,
 	(SELECT count(*) FROM platform.partner_leads l WHERE l.partner_id = p.id),
 	(SELECT count(*) FROM platform.partner_leads l WHERE l.partner_id = p.id AND l.status = 'subscribed'),
@@ -76,7 +79,7 @@ const qPartners = `SELECT p.id, p.code, p.status, p.name, p.phone, p.email, p.ci
 
 func scanPartner(row pgx.Row) (Partner, error) {
 	var p Partner
-	err := row.Scan(&p.ID, &p.Code, &p.Status, &p.Name, &p.Phone, &p.Email, &p.City, &p.State, &p.PartnerType, &p.Experience, &p.Company,
+	err := row.Scan(&p.ID, &p.Code, &p.Status, &p.Name, &p.Phone, &p.Email, &p.EmailVerifiedAt, &p.City, &p.State, &p.PartnerType, &p.Experience, &p.Company,
 		&p.Categories, &p.SocialURL, &p.Approach, &p.ReviewNote, &p.ReviewedBy, &p.ReviewedAt, &p.RuleID, &p.PasswordSet, &p.LastLoginAt,
 		&p.Leads, &p.Converted, &p.Earned, &p.Unpaid, &p.Paid, &p.CreatedAt)
 	return p, err

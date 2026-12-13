@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -29,7 +30,10 @@ import (
 	"github.com/tejas1112001/POS_inventory/backend/internal/testdb"
 )
 
-var tdb *testdb.DB
+var (
+	tdb    *testdb.DB
+	rootID int64
+)
 
 func TestMain(m *testing.M) {
 	ctx := context.Background()
@@ -44,13 +48,14 @@ func TestMain(m *testing.M) {
 }
 
 type env struct {
-	t     *testing.T
-	svc   *partners.Service
-	h     http.Handler
-	admin platform.Actor
-	ipSeq atomic.Int64
-	mails atomic.Int64
-	ahead atomic.Int64 // the service clock runs this far ahead (nanoseconds)
+	t        *testing.T
+	svc      *partners.Service
+	sessions *tenancy.Sessions
+	h        http.Handler
+	admin    platform.Actor
+	ipSeq    atomic.Int64
+	mails    atomic.Int64
+	ahead    atomic.Int64 // the service clock runs this far ahead (nanoseconds)
 }
 
 // later moves the service clock d ahead of the real one.
@@ -59,11 +64,15 @@ func (e *env) later(d time.Duration) { e.ahead.Store(int64(d)) }
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{t: t}
-	id, err := platform.BootstrapSuperAdmin(context.Background(), tdb.MigratorDSN, "root@platform.test", "Root",
-		"initial-bootstrap-pass-x9", security.NewHasher(security.Argon2Params{MemoryKiB: 8 * 1024, Time: 1, Threads: 1}, 2))
-	require.NoError(t, err)
-	e.admin = platform.Actor{UserID: id, Email: "root@platform.test", Name: "Root", Role: platform.RoleSuperAdmin}
+	if rootID == 0 { // only the first admin can be bootstrapped
+		var err error
+		rootID, err = platform.BootstrapSuperAdmin(context.Background(), tdb.MigratorDSN, "root@platform.test", "Root",
+			"initial-bootstrap-pass-x9", security.NewHasher(security.Argon2Params{MemoryKiB: 8 * 1024, Time: 1, Threads: 1}, 2))
+		require.NoError(t, err)
+	}
+	e.admin = platform.Actor{UserID: rootID, Email: "root@platform.test", Name: "Root", Role: platform.RoleSuperAdmin}
 	sessions := tenancy.NewSessions(tdb.AppPool(t, 4), 5*time.Second, nil, nil)
+	e.sessions = sessions
 	e.svc = partners.NewService(partners.Config{
 		Sessions: sessions, Hasher: security.NewHasher(security.Argon2Params{MemoryKiB: 8 * 1024, Time: 1, Threads: 1}, 4),
 		BaseDomain: "pos.test", PublicScheme: "http", PlatformName: "MintoBill", InboxEmail: "inbox@pos.test",
@@ -146,11 +155,52 @@ func tokenOf(t *testing.T, link string) string {
 
 func codeOf(r resp) string { s, _ := r.Body["code"].(string); return s }
 
+// emailCode asks for an email code for app and issues it as the mail
+// worker does; it returns the request ID and the code.
+func (e *env) emailCode(app map[string]any) (requestID, code string) {
+	e.t.Helper()
+	ctx := context.Background()
+	r := e.do("POST", "/apply/code", app, "", true)
+	require.Equal(e.t, 200, r.Code, r.Raw)
+	requestID, _ = r.Body["requestId"].(string)
+	require.NotEmpty(e.t, requestID)
+	var id int64
+	require.NoError(e.t, tdb.Admin(e.t).QueryRow(ctx, `SELECT (template_data->>'codeId')::bigint FROM platform.email_outbox
+		WHERE template = 'partner_code' ORDER BY id DESC LIMIT 1`).Scan(&id))
+	return requestID, e.issue(id)
+}
+
+// issue makes the code of request id.
+func (e *env) issue(id int64) string {
+	e.t.Helper()
+	var code string
+	require.NoError(e.t, e.sessions.InPlatformTx(context.Background(), tenancy.TxOptions{Access: tenancy.ReadWrite}, func(tx tenancy.PlatformTx) error {
+		var err error
+		code, _, err = partners.IssueEmailCode(context.Background(), tx, id, time.Now().Add(time.Duration(e.ahead.Load())))
+		return err
+	}))
+	return code
+}
+
+// with copies app and adds the email code fields.
+func with(app map[string]any, requestID, code string) map[string]any {
+	out := maps.Clone(app)
+	out["requestId"], out["code"] = requestID, code
+	return out
+}
+
+// apply sends an application with its email code.
+func (e *env) apply(app map[string]any) resp {
+	e.t.Helper()
+	id, code := e.emailCode(app)
+	return e.do("POST", "/apply", with(app, id, code), "", true)
+}
+
 // approved applies, approves and signs in a partner; it returns the
 // session cookie and the partner ID.
 func (e *env) approved(email, phone, password string) (string, int64) {
 	e.t.Helper()
-	r := e.do("POST", "/apply", application(email, phone), "", true)
+	r := e.apply(application(email, phone))
 	require.Equal(e.t, 200, r.Code, r.Raw)
 	id := e.partnerID(email)
 	link, err := e.svc.Approve(context.Background(), e.admin, id, "", partners.Meta{})
@@ -173,8 +223,11 @@ func TestPartnerProgram(t *testing.T) {
 	require.Equal(t, 400, r.Code, r.Raw)
 	require.Contains(t, r.Body["fields"], "categories")
 	r = e.do("POST", "/apply", app, "", true)
+	require.Equal(t, 400, r.Code, "no email code")
+	require.Contains(t, r.Body["fields"], "code")
+	r = e.apply(app)
 	require.Equal(t, 200, r.Code, r.Raw)
-	r = e.do("POST", "/apply", application("other@example.com", "9876543210"), "", true)
+	r = e.do("POST", "/apply/code", application("other@example.com", "9876543210"), "", true)
 	require.Equal(t, 409, r.Code, "same mobile number: %s", r.Raw)
 	spam := application("bot@example.com", "9000000001")
 	spam["website"] = "http://spam"
@@ -183,6 +236,10 @@ func TestPartnerProgram(t *testing.T) {
 	var n int
 	require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM platform.partners WHERE email = 'bot@example.com'`).Scan(&n))
 	require.Zero(t, n, "the spam trap stores nothing")
+	r = e.do("POST", "/apply/code", spam, "", true)
+	require.Equal(t, 200, r.Code)
+	require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM platform.email_outbox WHERE to_addr = 'bot@example.com'`).Scan(&n))
+	require.Zero(t, n, "the spam trap sends nothing")
 	require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM platform.email_outbox WHERE template IN ('partner_notice','ops_alert')`).Scan(&n))
 	require.Equal(t, 2, n, "applicant confirmation + inbox notice")
 
@@ -512,3 +569,100 @@ func TestPartnerProgram(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// An application is stored only with the code emailed to its address.
+func TestApplyEmailCode(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	admin := tdb.Admin(t)
+	stored := func(email string) (n int) {
+		t.Helper()
+		require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM platform.partners WHERE email = $1`, email).Scan(&n))
+		return n
+	}
+	wrongFor := func(code string) string {
+		if code == "000000" {
+			return "111111"
+		}
+		return "000000"
+	}
+
+	// The right code stores the application as verified; the code is single use.
+	app := application("code1@example.com", "9811100001")
+	r := e.do("POST", "/apply/code", app, "", false)
+	require.Equal(t, 403, r.Code, "no CSRF headers")
+	r = e.do("POST", "/apply/code", map[string]any{"name": "A"}, "", true)
+	require.Equal(t, 400, r.Code, "the form is checked before any email is sent")
+	id, code := e.emailCode(app)
+	require.Zero(t, stored("code1@example.com"), "nothing is stored before the code")
+	var toName *string
+	require.NoError(t, admin.QueryRow(ctx, `SELECT to_name FROM platform.email_outbox WHERE template = 'partner_code' AND to_addr = 'code1@example.com'`).Scan(&toName))
+	require.Nil(t, toName, "no applicant text goes to an unproven address")
+
+	r = e.do("POST", "/apply", with(app, id, wrongFor(code)), "", true)
+	require.Equal(t, 400, r.Code, r.Raw)
+	require.Contains(t, r.Body["fields"], "code")
+	r = e.do("POST", "/apply", with(app, "someone-elses-request", code), "", true)
+	require.Equal(t, 400, r.Code, "the code works only with its request")
+	r = e.do("POST", "/apply", with(application("victim@example.com", "9811100009"), id, code), "", true)
+	require.Equal(t, 400, r.Code, "the code works only for its address")
+	require.Zero(t, stored("victim@example.com"))
+	r = e.do("POST", "/apply", with(app, id, " "+code[:3]+" "+code[3:]), "", true)
+	require.Equal(t, 200, r.Code, r.Raw)
+	p, err := e.svc.GetPartner(ctx, e.partnerID("code1@example.com"))
+	require.NoError(t, err)
+	require.NotNil(t, p.EmailVerifiedAt)
+	r = e.do("POST", "/apply", with(application("code1@example.com", "9811100008"), id, code), "", true)
+	require.Equal(t, 400, r.Code, "a code works once")
+
+	// Five wrong codes end the request, even for the right code.
+	app = application("code2@example.com", "9811100002")
+	id, code = e.emailCode(app)
+	for range partners.EmailCodeTries {
+		r = e.do("POST", "/apply", with(app, id, wrongFor(code)), "", true)
+		require.Equal(t, 400, r.Code, r.Raw)
+	}
+	r = e.do("POST", "/apply", with(app, id, code), "", true)
+	require.Equal(t, 400, r.Code, "too many wrong codes")
+	require.Zero(t, stored("code2@example.com"))
+
+	// One code a minute and five an hour for an address; codes expire.
+	r = e.do("POST", "/apply/code", app, "", true)
+	require.Equal(t, 429, r.Code, "asked again within a minute")
+	for i := 1; i < partners.EmailCodesPerHr; i++ {
+		e.later(time.Duration(i) * 2 * time.Minute)
+		id, code = e.emailCode(app)
+	}
+	e.later(10 * time.Minute)
+	r = e.do("POST", "/apply/code", app, "", true)
+	require.Equal(t, 429, r.Code, "five codes an hour")
+	e.later(8*time.Minute + partners.EmailCodeTTL + time.Second)
+	r = e.do("POST", "/apply", with(app, id, code), "", true)
+	require.Equal(t, 400, r.Code, "expired")
+	e.later(2 * time.Hour)
+	r = e.apply(app)
+	require.Equal(t, 200, r.Code, r.Raw)
+
+	// The hourly job clears old codes.
+	e.later(48 * time.Hour)
+	_, err = e.svc.SyncCommissions(ctx)
+	require.NoError(t, err)
+	var n int
+	require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM platform.partner_email_codes`).Scan(&n))
+	require.Zero(t, n)
+}
+
+// Every partner type is stored and reaches the console as it was chosen.
+func TestPartnerTypes(t *testing.T) {
+	e := newEnv(t)
+	for i, v := range partners.PartnerTypes {
+		email := fmt.Sprintf("type%d@example.com", i)
+		app := application(email, fmt.Sprintf("97000000%02d", i))
+		app["partnerType"] = v
+		r := e.apply(app)
+		require.Equal(t, 200, r.Code, "%s: %s", v, r.Raw)
+		p, err := e.svc.GetPartner(context.Background(), e.partnerID(email))
+		require.NoError(t, err)
+		require.Equal(t, v, p.PartnerType)
+	}
+}

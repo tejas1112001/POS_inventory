@@ -237,13 +237,13 @@ export const partnerFaqs = [
 ];
 
 export const partnerTypes = [
-  { value: 'individual', label: 'Individual or freelancer' },
-  { value: 'agency', label: 'Marketing agency' },
-  { value: 'consultant', label: 'Business consultant' },
-  { value: 'accountant', label: 'Accountant or tax consultant' },
-  { value: 'it_reseller', label: 'IT or computer dealer' },
-  { value: 'distributor', label: 'Distributor or wholesaler' },
-  { value: 'other', label: 'Other' },
+  { value: 'student', label: 'Students' },
+  { value: 'professional', label: 'Working Professionals' },
+  { value: 'freelancer', label: 'Freelancers' },
+  { value: 'agency', label: 'Marketing Agencies' },
+  { value: 'accountant', label: 'Accountants & CA Firms' },
+  { value: 'consultant', label: 'Business Consultants' },
+  { value: 'distributor', label: 'Distributors & Resellers' },
 ];
 
 export const experienceLevels = [

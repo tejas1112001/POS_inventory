@@ -49,6 +49,36 @@ func (m *Mailer) deliverPartnerLink(ctx context.Context, r row) outcome {
 	return m.sendPlatformNotice(ctx, r, rendered, mailer.Address{})
 }
 
+// deliverPartnerCode emails the code that proves an applicant's address.
+// The code is made now, at send time, so no clear code is ever stored.
+func (m *Mailer) deliverPartnerCode(ctx context.Context, r row) outcome {
+	var d partners.CodeMail
+	if err := json.Unmarshal(r.data, &d); err != nil || d.CodeID <= 0 {
+		return outcome{status: "dead", class: "permanent", detail: "bad partner code data"}
+	}
+	var (
+		code    string
+		expires time.Time
+	)
+	err := m.c.Jobs.InPlatformTx(ctx, tenancy.TxOptions{Access: tenancy.ReadWrite}, func(tx tenancy.PlatformTx) error {
+		var err error
+		code, expires, err = partners.IssueEmailCode(ctx, tx, d.CodeID, time.Now())
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return outcome{status: "cancel", detail: "code expired or used"}
+	}
+	if err != nil {
+		return outcome{status: "retry", class: "transient", detail: "partner code not issued", retryAt: time.Now().Add(backoff(r.attempts))}
+	}
+	rendered, err := mailtmpl.RenderPartnerCode(mailtmpl.PartnerCode{PlatformName: m.c.PlatformName, Code: code,
+		Expires: humanize(time.Until(expires).Round(time.Minute))})
+	if err != nil {
+		return outcome{status: "dead", class: "permanent", detail: "template failed"}
+	}
+	return m.sendPlatformNotice(ctx, r, rendered, mailer.Address{})
+}
+
 // deliverPartnerNotice emails a short notice to an applicant or partner.
 func (m *Mailer) deliverPartnerNotice(ctx context.Context, r row) outcome {
 	var d partners.NoticeMail
