@@ -40,6 +40,7 @@ import (
 	"github.com/tejas1112001/POS_inventory/backend/internal/partners"
 	"github.com/tejas1112001/POS_inventory/backend/internal/plans"
 	"github.com/tejas1112001/POS_inventory/backend/internal/platform"
+	"github.com/tejas1112001/POS_inventory/backend/internal/platformmail"
 	"github.com/tejas1112001/POS_inventory/backend/internal/products"
 	"github.com/tejas1112001/POS_inventory/backend/internal/provisioning"
 	"github.com/tejas1112001/POS_inventory/backend/internal/purchases"
@@ -232,14 +233,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, opts ...Opti
 		Sessions: a.sessions, Hasher: security.NewHasher(security.TenantArgon2, 4),
 		BaseDomain: cfg.BaseDomain, PublicScheme: cfg.PublicScheme, PublicPort: cfg.PublicPort,
 		PlatformName: cfg.PlatformName, InboxEmail: cfg.ContactEmail, Log: log,
-		MailQueued: func(ctx context.Context) {
-			if a.worker == nil {
-				return
-			}
-			if err := a.worker.EnqueueMail(ctx, nil, true); err != nil {
-				log.Warn("partner mail job not queued; the sweep will pick it up", slog.Any("err", err))
-			}
-		},
+		MailQueued: a.mailQueued,
 	})
 	partnerHTTP := partners.NewHTTP(a.partners, network, a.metrics)
 	tenantAPI, authSvc, err := a.tenantAPI(cfg, log, network, env, storage)
@@ -258,6 +252,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, opts ...Opti
 		return nil, err
 	}
 	platformHTTP.AddModule(partnerHTTP)
+	platformHTTP.AddModule(platformmail.NewHTTP(a.platformMail(cfg, log, env, a.sessions), platformHTTP.MetaOf))
 	site, err := landing.New(landing.Deps{
 		Sessions: a.sessions, Network: network, PublicScheme: cfg.PublicScheme, PublicPort: cfg.PublicPort,
 		BaseDomain: cfg.BaseDomain, PlatformName: cfg.PlatformName,
@@ -420,16 +415,6 @@ func (a *App) newWorker(cfg *config.Config, log *slog.Logger, env *secrets.Envel
 	jobs := tenancy.NewSessions(a.jobsPool, cfg.DBStatementTimeout, a.metrics.SessionTampered, log)
 	rcpt := receipts.NewService(jobs, storage, log)
 	rcpt.Rendered = func(d time.Duration) { a.metrics.ReceiptRender.Observe(d.Seconds()) }
-	var platformSender mailer.Sender
-	if cfg.SMTPHost != "" {
-		// Operator-configured relay: private addresses are allowed (Mailpit,
-		// an internal relay), TLS as configured.
-		platformSender = mailer.NewSMTP(mailer.Server{Host: cfg.SMTPHost, Port: cfg.SMTPPort, TLS: mailer.TLSMode(cfg.SMTPTLS),
-			Username: cfg.SMTPUsername, Password: cfg.SMTPPassword},
-			mailer.Options{Guard: mailer.Guard{AllowPrivate: true}, HELO: cfg.MailDomain()})
-	} else {
-		log.Warn("SMTP_HOST is not set: platform mail stays queued")
-	}
 	guard, roots := a.tenantMailGuard(), a.opts.mailRoots
 	jobsBilling := *a.billing // same settings, on the jobs pool
 	jobsBilling.Sessions = jobs
@@ -451,7 +436,7 @@ func (a *App) newWorker(cfg *config.Config, log *slog.Logger, env *secrets.Envel
 		RunJobs: cfg.Mode != "api", SweepInterval: a.opts.sweepInterval,
 		Mail: worker.MailConfig{
 			Jobs: jobs, Registry: a.registry, Envelope: env, Receipts: rcpt, Plans: plans.NewService(jobs),
-			Platform: platformSender,
+			Platform: a.platformMail(cfg, log, env, jobs),
 			TenantSender: func(s mailer.Server) mailer.Sender {
 				return mailer.NewSMTP(s, mailer.Options{Guard: guard, RootCAs: roots, HELO: cfg.MailDomain()})
 			},
@@ -479,6 +464,31 @@ func (a *App) newWorker(cfg *config.Config, log *slog.Logger, env *secrets.Envel
 
 // Worker exposes the job runner (tests).
 func (a *App) Worker() *worker.Worker { return a.worker }
+
+// platformMail is the platform's email login: the console's Email settings
+// page, or the environment's SMTP_* until one is saved there.
+func (a *App) platformMail(cfg *config.Config, log *slog.Logger, env *secrets.Envelope, sessions *tenancy.Sessions) *platformmail.Service {
+	if cfg.SMTPHost == "" {
+		log.Warn("SMTP_HOST is not set: platform mail stays queued until the console's email settings are saved")
+	}
+	return platformmail.New(platformmail.Config{
+		Sessions: sessions, Envelope: env, ServerFrom: cfg.MailFromAddress,
+		Server: mailer.Server{Host: cfg.SMTPHost, Port: cfg.SMTPPort, TLS: mailer.TLSMode(cfg.SMTPTLS),
+			Username: cfg.SMTPUsername, Password: cfg.SMTPPassword},
+		Guard: a.tenantMailGuard(), RootCAs: a.opts.mailRoots, MailDomain: cfg.MailDomain(), PlatformName: cfg.PlatformName, Log: log,
+		MailQueued: a.mailQueued,
+	})
+}
+
+// mailQueued wakes the mail worker for the platform's own emails.
+func (a *App) mailQueued(ctx context.Context) {
+	if a.worker == nil {
+		return
+	}
+	if err := a.worker.EnqueueMail(ctx, nil, true); err != nil {
+		a.log.WarnContext(ctx, "mail job not queued; the sweep will pick it up", "err", err)
+	}
+}
 
 // tenantMailGuard is the SSRF guard for tenant SMTP servers.
 func (a *App) tenantMailGuard() mailer.Guard {

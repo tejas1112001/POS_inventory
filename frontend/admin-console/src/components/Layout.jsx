@@ -1,9 +1,10 @@
-import { useEffect } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { Building2, CreditCard, Handshake, Layers, LogOut, Menu, ScrollText, ShieldCheck, X } from 'lucide-react';
+import { Building2, CreditCard, Handshake, Layers, LogOut, Mail, Menu, ScrollText, ShieldCheck, X } from 'lucide-react';
 import ErrorBoundary from './ErrorBoundary';
-import { ThemeToggle } from './ui';
+import { Notice, ThemeToggle } from './ui';
+import { api } from '../api';
 import { useSession } from '../session';
 import { selectMenuOpen, setMenuOpen } from '../store';
 import BrandMark, { Wordmark } from '../../../shared/brand/BrandMark';
@@ -16,7 +17,32 @@ const NAV = [
   { to: '/partners', label: 'Partners', icon: Handshake, perm: 'partners:view' },
   { to: '/audit', label: 'Audit log', icon: ScrollText, perm: ['audit:view_all', 'audit:view_own'] },
   { to: '/platform-users', label: 'Platform users', icon: ShieldCheck, perm: 'platform_users:manage' },
+  { to: '/email-settings', label: 'Email settings', icon: Mail, perm: 'platform_email:manage' },
 ];
+
+// MailWarning shows on every page while MintoBill's own emails are not
+// going out (the Email settings page itself says more).
+function MailWarning({ pathname }) {
+  const [bad, setBad] = useState(false);
+  useEffect(() => {
+    let on = true;
+    api
+      .get('/email-settings')
+      .then((v) => on && setBad(v.source === 'none' || v.health.failing))
+      .catch(() => {});
+    return () => {
+      on = false;
+    };
+  }, [pathname]);
+  if (!bad || pathname === '/email-settings') return null;
+  return (
+    <div className={styles.mailWarning}>
+      <Notice kind="error">
+        <strong>Emails are not going out.</strong> Partner codes, invites and password resets do not arrive. <Link to="/email-settings">Open Email settings</Link>
+      </Notice>
+    </div>
+  );
+}
 
 function initials(email = '') {
   const name = String(email).split('@')[0].replace(/[._-]+/g, ' ').trim();
@@ -97,6 +123,7 @@ export default function Layout({ children }) {
           </div>
         </header>
         <main className={styles.main}>
+          {can('platform_email:manage') && <MailWarning pathname={pathname} />}
           <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>
         </main>
       </div>

@@ -83,6 +83,15 @@ func NewMailer(c MailConfig) *Mailer {
 	return &Mailer{c: c}
 }
 
+// platformReady reports whether the platform has an email login; without
+// one its mail stays queued.
+func (m *Mailer) platformReady(ctx context.Context) bool {
+	if r, ok := m.c.Platform.(interface{ Ready(context.Context) bool }); ok {
+		return r.Ready(ctx)
+	}
+	return m.c.Platform != nil
+}
+
 type querier interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
@@ -466,7 +475,7 @@ func (m *Mailer) deliverTenantRow(ctx context.Context, st *tenantState, r row) o
 // sendPlatform sends tenant mail through the platform identity:
 // "<Business> via <Platform>" <MAIL_FROM_ADDRESS>, Reply-To the business.
 func (m *Mailer) sendPlatform(ctx context.Context, st *tenantState, r row, msg mailer.Message) outcome {
-	if m.c.Platform == nil {
+	if !m.platformReady(ctx) {
 		return outcome{status: "retry", class: "transient", detail: "platform SMTP is not configured", retryAt: time.Now().Add(platformRetryWait)}
 	}
 	if st.platformCap > 0 && int64(st.sentPlat) >= st.platformCap {
@@ -856,7 +865,7 @@ func (m *Mailer) deliverPlatformRow(ctx context.Context, r row) outcome {
 	if r.attempts > r.maxAttempts {
 		return outcome{status: "dead", class: "transient", detail: "too many attempts"}
 	}
-	if m.c.Platform == nil {
+	if !m.platformReady(ctx) {
 		return outcome{status: "retry", class: "transient", detail: "platform SMTP is not configured", retryAt: time.Now().Add(platformRetryWait)}
 	}
 	switch r.template {

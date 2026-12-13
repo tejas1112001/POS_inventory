@@ -33,8 +33,8 @@ Also look at the app logs (`docker compose … logs app`): provider call failure
 | # | Check | Expected | Result |
 |---|---|---|---|
 | C1 | Checkout creates the customer (`POST /v1/customers`, `fail_existing=0`) and the subscription (`POST /v1/subscriptions`, `notes.tenant_id`, `start_at` at trial end) | 200; the stored `provider_subscription_id` starts with `sub_`; the returned `short_url` opens Razorpay's payment page |2026-12-13: checkout from a shop in trial returned 200; the customer, the `sub_` ID, `notes.tenant_id` and `start_at` = trial end are right at Razorpay. The hosted `short_url` page shows "Hosted page is not available"; the popup (checkout.js) works. Popup, card 4718 6091 0820 4366, bank page → Success: a shop in trial became `authenticated` (₹5 refundable), a read-only shop became active at once with a paid ₹499 invoice, without any webhook |
-| C2 | A second checkout before paying | Reuses the stored customer and creates a new subscription; the first stays `created` at Razorpay (clean-up can wait for reconcile). Separately: a new tenant whose email already has a Razorpay customer gets that customer back (`fail_existing=0`) | |
-| C3 | Console cancel (`POST /v1/subscriptions/:id/cancel`, `cancel_at_cycle_end` 0 and 1) | 200 both ways | |
+| C2 | A second checkout before paying | Reuses the stored customer and creates a new subscription; the first stays `created` at Razorpay (clean-up can wait for reconcile). Separately: a new tenant whose email already has a Razorpay customer gets that customer back (`fail_existing=0`) | 2026-12-13: an unpaid checkout is now used again (three clicks, one subscription). The existing-customer case is not tested |
+| C3 | Console cancel (`POST /v1/subscriptions/:id/cancel`, `cancel_at_cycle_end` 0 and 1) | 200 both ways | 2026-12-13, with our client (not the console button): both accepted. `0`: `cancelled` at once. `1`: stays `active`. The `cancelled` event (real entity, replayed locally with a valid signature) made the shop `cancelled` with its paid period kept; subscribing again in the popup made it active with a second paid invoice |
 | C4 | Webhook payload shape: `payload.subscription.entity`, `payload.payment.entity.invoice_id` on `subscription.charged`, `notes` as `{}` or `[]` | Parsed (`outcome` is not `rejected`) | |
 
 ## R1 to R6
@@ -121,7 +121,7 @@ Result:
 | # | Question | Depends on it |
 |---|---|---|
 | R7 | Are plan changes (`PATCH /subscriptions/:id`) allowed for UPI Autopay and eMandate, or only for cards? | Plan changes (deferred): `ChangePlan` or cancel plus new subscription. Today the console refuses a local plan while the provider bills |
-| R8 | `cancel_at_cycle_end=1`: which event fires, and when? Does the subscription stay `active` until the end? | We set `cancel_at_period_end` at once and wait for `subscription.cancelled` |
+| R8 | `cancel_at_cycle_end=1`: which event fires, and when? Does the subscription stay `active` until the end? | We set `cancel_at_period_end` at once and wait for `subscription.cancelled`. 2026-12-13: it stays `active`, and `has_scheduled_changes` stays false, so the API does not show the scheduled cancellation. The event at the period end is not seen yet |
 | R9 | Does Razorpay email customers itself (`customer_notify=1` is sent today), and can that be turned off? | Double emails next to ours |
 | R10 | Shortest plan period in test mode | Watching real renewals |
 | R11 | Are `subscription.paused` and `resumed` available on the account? | Mapped today: paused → read-only, resumed → active |

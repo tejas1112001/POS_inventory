@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/json"
@@ -30,8 +31,10 @@ import (
 	"github.com/tejas1112001/POS_inventory/backend/internal/billing"
 	"github.com/tejas1112001/POS_inventory/backend/internal/config"
 	"github.com/tejas1112001/POS_inventory/backend/internal/httpx"
+	"github.com/tejas1112001/POS_inventory/backend/internal/mailer"
 	"github.com/tejas1112001/POS_inventory/backend/internal/partners"
 	"github.com/tejas1112001/POS_inventory/backend/internal/platform"
+	"github.com/tejas1112001/POS_inventory/backend/internal/platformmail"
 	"github.com/tejas1112001/POS_inventory/backend/internal/provisioning"
 	"github.com/tejas1112001/POS_inventory/backend/internal/secrets"
 	"github.com/tejas1112001/POS_inventory/backend/internal/security"
@@ -62,6 +65,7 @@ const (
 )
 
 type env struct {
+	mail     *platformmail.Service
 	t        *testing.T
 	h        http.Handler
 	svcEnv   *secrets.Envelope
@@ -173,6 +177,9 @@ func newEnvWith(t *testing.T, mod func(*platform.Config)) *env {
 	ph := platform.NewHTTP(svc, n, nil, nil, "http")
 	ph.AddModule(partners.NewHTTP(partners.NewService(partners.Config{Sessions: e.sessions, Hasher: security.NewHasher(fast, 2),
 		BaseDomain: "pos.test", Now: e.clock}), n, nil))
+	e.mail = platformmail.New(platformmail.Config{Sessions: e.sessions, Envelope: e.svcEnv, MailDomain: "pos.test", PlatformName: "POS Test",
+		Guard: mailGuard, RootCAs: mailRoots, Server: mailServer, ServerFrom: "server@pos.test"})
+	ph.AddModule(platformmail.NewHTTP(e.mail, ph.MetaOf))
 	e.ph = ph
 	e.h = httpx.NewRouter(httpx.RouterDeps{
 		Logger: slog.New(slog.DiscardHandler), Network: n, Health: httpx.NewHealth(time.Second), RequestTimeout: 10 * time.Second,
@@ -187,6 +194,13 @@ func newEnvWith(t *testing.T, mod func(*platform.Config)) *env {
 }
 
 var sharedSigner *authtoken.Signer
+
+// The email settings tests point these at a test mail server.
+var (
+	mailGuard  mailer.Guard
+	mailRoots  *x509.CertPool
+	mailServer mailer.Server
+)
 
 type resp struct {
 	Code   int

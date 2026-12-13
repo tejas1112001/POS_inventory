@@ -11,6 +11,7 @@ import Billing from './pages/Billing';
 import Audit from './pages/Audit';
 import Partners from './pages/Partners';
 import PartnerDetail from './pages/PartnerDetail';
+import EmailSettings from './pages/EmailSettings';
 import { TENANT_TABS } from './pages/tenantTabs';
 import ErrorBoundary from './components/ErrorBoundary';
 import Toaster from '../../shared/toast/Toaster';
@@ -30,6 +31,7 @@ function Routed() {
         <Route path="/partners/:id" element={<PartnerDetail />} />
         <Route path="/audit" element={<Audit />} />
         <Route path="/platform-users" element={<PlatformUsers />} />
+        <Route path="/email-settings" element={<EmailSettings />} />
         <Route path="*" element={<Navigate to="/tenants" replace />} />
       </Routes>
     </Layout>

@@ -41,8 +41,8 @@ Implementations: `smtpSender` (wneessen/go-mail) only. **Platform mail (Q-13)** 
 
 | | Platform SMTP | Tenant SMTP |
 |---|---|---|
-| Configured by | Operator via env / secret manager (SES ap-south-1 or Brevo SMTP) | Tenant owner/admin in **their** dashboard (`email_settings:edit`) |
-| Stored | Env only | `t_<id>.tenant_email_settings`, password envelope-encrypted |
+| Configured by | Operator via env / secret manager, or a super admin on the console's Email settings page, which then takes its place (`internal/platformmail`) | Tenant owner/admin in **their** dashboard (`email_settings:edit`) |
+| Stored | Env, or `platform.email_settings` with the password envelope-encrypted (write-only) | `t_<id>.tenant_email_settings`, password envelope-encrypted |
 | Used for | Welcome, email verification, invite/set password, password reset, trial ending, subscription ending/expired, payment failed, grace, suspension, reactivation, announcements, **fallback** for tenant receipts | That tenant's receipts, order confirmations, customer emails |
 | Never used for | — | Platform mail (never) |
 | Visibility | Never exposed to tenants | Password write-only; never returned, logged, or shown to platform staff |
