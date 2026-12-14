@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BadgeIndianRupee, CircleCheck, ClipboardList, Copy, LoaderCircle, LogOut, Plus, RefreshCw, Send, Share2, Wallet, X } from 'lucide-react';
+import { BadgeIndianRupee, CircleCheck, ClipboardList, Copy, LoaderCircle, LogOut, Plus, RefreshCw, Send, Share2, Store, TrendingUp, Wallet, X } from 'lucide-react';
 import { categories, categoryName, commissionStatus, demoChoices, leadStatus, payoutMethod, shopStatus } from '@/content/partners';
 import { cn } from '@/lib/cn';
 import { money } from '@/lib/format';
@@ -38,7 +38,7 @@ function TierCard({ dash }) {
   const next = tier.next;
   const done = next ? Math.min(100, Math.round((customers / next.minCustomers) * 100)) : 100;
   return (
-    <section aria-labelledby="tier-title" className="rounded-[20px] border border-line bg-white p-6">
+    <section aria-labelledby="tier-title" className="rounded-[20px] border border-line bg-white p-5 sm:p-6">
       <h3 id="tier-title" className="text-lg font-extrabold text-ink">Your level</h3>
       <p className="mt-2 text-[28px] font-extrabold tracking-[-0.02em] text-ink">
         {tier.name} <span className="text-brand">{pct(tier.percentBp)}</span>
@@ -53,9 +53,9 @@ function TierCard({ dash }) {
           <div className="h-full rounded-full bg-brand" style={{ width: `${done}%` }} />
         </div>
       )}
-      <ul className="mt-4 grid gap-1.5 text-sm text-body">
+      <ul className="-mx-2.5 mt-4 grid text-sm text-body">
         {rule.tiers.map((t, i) => (
-          <li key={t.name} className={cn('flex justify-between gap-3', t.name === tier.name && 'font-bold text-ink')}>
+          <li key={t.name} className={cn('flex justify-between gap-3 rounded-lg px-2.5 py-1.5', t.name === tier.name && 'bg-brand-soft font-bold text-ink')}>
             <span>{t.name}{i ? ` · from ${t.minCustomers} customers` : ''}</span>
             <span className="tabular-nums">{pct(t.percentBp)}</span>
           </li>
@@ -68,15 +68,29 @@ function TierCard({ dash }) {
   );
 }
 
-function Stat({ icon: Icon, label, value, sub, tone = 'brand' }) {
+// Money cards are one full-width row each on phones (label left, amount
+// right), so a long rupee amount never leaves its card.
+function Stat({ icon: Icon, label, value, sub, tone = 'brand', wide = false }) {
   return (
-    <div className="rounded-[20px] border border-line bg-white p-5">
-      <div className="flex items-center gap-2.5 text-sm font-semibold text-muted">
-        <Icon className={cn('size-[18px]', tone === 'ok' ? 'text-ok-strong' : tone === 'warn' ? 'text-warn-strong' : 'text-brand')} aria-hidden="true" />
+    <div
+      className={cn(
+        'min-w-0 rounded-[20px] border border-line bg-white p-4 lg:col-span-1 xl:p-5',
+        wide ? 'col-span-2 max-sm:grid max-sm:grid-cols-[1fr_auto] max-sm:items-center max-sm:gap-x-3' : 'sm:col-span-3',
+      )}
+    >
+      <div className="flex items-center gap-2 text-sm font-semibold text-muted">
+        <Icon className={cn('size-[18px] shrink-0', tone === 'ok' ? 'text-ok-strong' : tone === 'warn' ? 'text-warn-strong' : 'text-brand')} aria-hidden="true" />
         {label}
       </div>
-      <p className="mt-2 text-[26px] font-extrabold tracking-[-0.02em] text-ink tabular-nums">{value}</p>
-      {sub && <p className="mt-0.5 text-[13px] text-muted">{sub}</p>}
+      <p
+        className={cn(
+          'font-extrabold tracking-[-0.02em] text-ink tabular-nums xl:text-[26px]',
+          wide ? 'text-xl max-sm:text-right sm:mt-2' : 'mt-2 text-[26px] lg:text-xl',
+        )}
+      >
+        {value}
+      </p>
+      {sub && <p className={cn('mt-0.5 text-[13px] text-muted', wide && 'max-sm:col-span-2')}>{sub}</p>}
     </div>
   );
 }
@@ -94,23 +108,26 @@ function ReferralCard({ me }) {
   };
   const share = `https://wa.me/?text=${encodeURIComponent(`Make GST bills, track stock and dues with MintoBill. Book a free demo: ${me.referralLink}`)}`;
   return (
-    <section aria-labelledby="ref-title" className="bg-night surface-glow rounded-3xl p-6 text-slate-200 sm:p-8">
-      <h2 id="ref-title" className="text-sm font-bold tracking-[0.1em] text-brand-bright uppercase">Your partner ID and referral link</h2>
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <span className="rounded-xl bg-white/10 px-4 py-2 font-mono text-2xl font-bold tracking-wider text-white">{me.code}</span>
-        <Button variant="ghost" size="sm" onClick={() => copy('code', me.code)}>
+    <section aria-labelledby="ref-title" className="bg-night surface-glow rounded-3xl p-5 text-slate-200 sm:p-8">
+      <h2 id="ref-title" className="text-[13px] font-bold tracking-[0.06em] text-brand-bright uppercase sm:text-sm sm:tracking-[0.1em]">Your partner ID and referral link</h2>
+      <div className="mt-4 flex flex-wrap items-center gap-2 max-sm:justify-between sm:gap-3">
+        <span className="rounded-xl bg-white/10 px-3.5 py-2 font-mono text-xl font-bold tracking-wider text-white sm:px-4 sm:text-2xl">{me.code}</span>
+        <Button variant="ghost" size="sm" onClick={() => copy('code', me.code)} className="max-sm:min-h-11 max-sm:px-3">
           <Copy className="size-4" aria-hidden="true" />
           {copied === 'code' ? 'Copied' : 'Copy ID'}
         </Button>
       </div>
-      <div className="mt-5 flex flex-wrap items-center gap-3">
-        <code className="min-w-0 flex-1 rounded-xl border border-slate-400/25 bg-white/5 px-4 py-3 text-[15px] break-all text-white">{me.referralLink}</code>
+      <div className="mt-4 flex flex-wrap items-center gap-3 sm:mt-5">
+        <code className="min-w-0 flex-1 rounded-xl border border-slate-400/25 bg-white/5 px-3 py-3 text-[13px] break-all text-white max-sm:basis-full sm:px-4 sm:text-[15px]">
+          <span className="max-sm:hidden">{me.referralLink.match(/^https?:\/\//)?.[0]}</span>
+          {me.referralLink.replace(/^https?:\/\//, '')}
+        </code>
         <div className="flex flex-wrap gap-2.5 max-sm:w-full">
-          <Button size="md" onClick={() => copy('link', me.referralLink)} className="max-sm:flex-1">
+          <Button size="md" onClick={() => copy('link', me.referralLink)} className="max-sm:flex-1 max-sm:px-2">
             <Copy className="size-4" aria-hidden="true" />
             {copied === 'link' ? 'Copied' : 'Copy link'}
           </Button>
-          <Button href={share} variant="ghost" size="md" target="_blank" rel="noopener noreferrer" className="max-sm:flex-1">
+          <Button href={share} variant="ghost" size="md" target="_blank" rel="noopener noreferrer" className="max-sm:flex-1 max-sm:px-2">
             <Share2 className="size-4" aria-hidden="true" />
             WhatsApp
           </Button>
@@ -160,13 +177,13 @@ function LeadForm({ onDone, onCancel }) {
 
   const id = (k) => `lf-${k}`;
   return (
-    <form noValidate onSubmit={submit} className="rounded-3xl border border-line bg-white p-6 shadow-[0_24px_60px_rgba(18,59,69,.08)] sm:p-8">
+    <form noValidate onSubmit={submit} className="rounded-3xl border border-line bg-white p-5 shadow-[0_24px_60px_rgba(18,59,69,.08)] sm:p-8">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h3 className="text-xl font-extrabold text-ink">Refer a business</h3>
           <p className="mt-1 text-sm text-muted">Add a shop owner who may need MintoBill. Our team contacts them for a demo.</p>
         </div>
-        <button type="button" onClick={onCancel} aria-label="Close the form" className="inline-flex size-10 items-center justify-center rounded-xl border border-line text-ink hover:bg-slate-50">
+        <button type="button" onClick={onCancel} aria-label="Close the form" className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-line text-ink hover:bg-slate-50">
           <X className="size-5" aria-hidden="true" />
         </button>
       </div>
@@ -223,7 +240,7 @@ function LeadForm({ onDone, onCancel }) {
 }
 
 function Empty({ children }) {
-  return <p className="rounded-[20px] border border-dashed border-slate-300 bg-white p-8 text-center text-body">{children}</p>;
+  return <p className="rounded-[20px] border border-dashed border-slate-300 bg-white p-6 text-center text-body sm:p-8">{children}</p>;
 }
 
 function Leads({ leads, onAdd }) {
@@ -233,7 +250,7 @@ function Leads({ leads, onAdd }) {
       {leads.map((l) => {
         const st = leadStatus[l.status] || { label: l.status, tone: 'slate' };
         return (
-          <li key={l.id} className="rounded-[20px] border border-line bg-white p-5">
+          <li key={l.id} className="rounded-[20px] border border-line bg-white p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-[17px] font-bold break-words text-ink">{l.businessName}</p>
@@ -248,7 +265,7 @@ function Leads({ leads, onAdd }) {
                 {l.shopStatus && <Pill tone="blue">Shop: {shopStatus[l.shopStatus] || l.shopStatus}</Pill>}
               </div>
             </div>
-            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm sm:grid-cols-4">
               <div><dt className="text-muted">Added</dt><dd className="font-semibold text-ink">{day(l.createdAt)}</dd></div>
               <div><dt className="text-muted">Source</dt><dd className="font-semibold text-ink">{l.source === 'link' ? 'Referral link' : 'Your form'}</dd></div>
               <div><dt className="text-muted">Demo</dt><dd className="font-semibold text-ink">{l.demoAt ? day(l.demoAt) : (demoChoices.find((d) => d.value === l.demo)?.label ?? l.demo)}</dd></div>
@@ -268,10 +285,12 @@ function Leads({ leads, onAdd }) {
   );
 }
 
+// Tablets and computers get a table; phones get the same rows as cards
+// (CardList), so nothing has to be scrolled sideways.
 function Table({ head, children }) {
   return (
-    <div className="overflow-x-auto rounded-[20px] border border-line bg-white">
-      <table className="w-full min-w-[560px] text-left text-[15px]">
+    <div className="overflow-x-auto rounded-[20px] border border-line bg-white max-md:hidden">
+      <table className="w-full text-left text-[15px]">
         <thead className="border-b border-line bg-surface text-sm text-muted">
           <tr>{head.map((h) => <th key={h} scope="col" className="px-4 py-3 font-semibold">{h}</th>)}</tr>
         </thead>
@@ -281,13 +300,56 @@ function Table({ head, children }) {
   );
 }
 
+const CardList = ({ children }) => <ul className="grid gap-3 md:hidden">{children}</ul>;
+const Card = ({ children }) => <li className="rounded-[20px] border border-line bg-white p-4">{children}</li>;
+
+function CardRow({ label, children }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4">
+      <dt className="shrink-0 text-muted">{label}</dt>
+      <dd className="min-w-0 text-right font-semibold break-words text-ink">{children}</dd>
+    </div>
+  );
+}
+
+function CommissionStatus({ c }) {
+  const st = commissionStatus[c.status] || { label: c.status, tone: 'slate' };
+  return (
+    <>
+      <Pill tone={st.tone}>{st.label}</Pill>
+      {c.status === 'pending' && new Date(c.holdUntil) > new Date() && (
+        <p className="mt-1 text-[13px] text-muted">Refund hold until {day(c.holdUntil)}</p>
+      )}
+      {c.cancelReason && <p className="mt-1 text-[13px] text-muted">{c.cancelReason}</p>}
+    </>
+  );
+}
+
 function Commissions({ rows }) {
   if (!rows.length) return <Empty>No commissions yet. They appear here once a shop you referred pays for its subscription.</Empty>;
+  const rate = (c) => (c.kind === 'fixed' ? 'Fixed' : pct(c.percentBp));
   return (
-    <Table head={['Business', 'Payment', 'Rate', 'Commission', 'Status', 'Added']}>
-      {rows.map((c) => {
-        const st = commissionStatus[c.status] || { label: c.status, tone: 'slate' };
-        return (
+    <>
+      <CardList>
+        {rows.map((c) => (
+          <Card key={c.id}>
+            <div className="flex items-start justify-between gap-3">
+              <p className="min-w-0 font-bold break-words text-ink">{c.businessName}</p>
+              <p className="shrink-0 text-lg leading-6 font-extrabold text-ink tabular-nums">{rupees(c.amountMinor)}</p>
+            </div>
+            <div className="mt-2"><CommissionStatus c={c} /></div>
+            <dl className="mt-3 grid gap-1.5 border-t border-line pt-3 text-sm">
+              <CardRow label={`Payment #${c.paymentNo}`}>{rupees(c.grossMinor)}</CardRow>
+              <CardRow label="Without GST">{rupees(c.baseMinor)}</CardRow>
+              {c.refundedMinor > 0 && <CardRow label="Refunded">{rupees(c.refundedMinor)}</CardRow>}
+              <CardRow label="Rate">{rate(c)}{c.tier && ` · ${c.tier}`}</CardRow>
+              <CardRow label="Added">{day(c.createdAt)}</CardRow>
+            </dl>
+          </Card>
+        ))}
+      </CardList>
+      <Table head={['Business', 'Payment', 'Rate', 'Commission', 'Status', 'Added']}>
+        {rows.map((c) => (
           <tr key={c.id}>
             <td className="px-4 py-3 font-semibold text-ink">{c.businessName}</td>
             <td className="px-4 py-3 text-body">
@@ -296,54 +358,80 @@ function Commissions({ rows }) {
               {c.refundedMinor > 0 && <p className="text-[13px] text-muted">{rupees(c.refundedMinor)} refunded</p>}
             </td>
             <td className="px-4 py-3 text-body">
-              {c.kind === 'fixed' ? 'Fixed' : pct(c.percentBp)}
+              {rate(c)}
               {c.tier && <p className="text-[13px] text-muted">{c.tier}</p>}
             </td>
             <td className="px-4 py-3 font-bold text-ink tabular-nums">{rupees(c.amountMinor)}</td>
-            <td className="px-4 py-3">
-              <Pill tone={st.tone}>{st.label}</Pill>
-              {c.status === 'pending' && new Date(c.holdUntil) > new Date() && (
-                <p className="mt-1 text-[13px] text-muted">Refund hold until {day(c.holdUntil)}</p>
-              )}
-              {c.cancelReason && <p className="mt-1 text-[13px] text-muted">{c.cancelReason}</p>}
-            </td>
+            <td className="px-4 py-3"><CommissionStatus c={c} /></td>
             <td className="px-4 py-3 whitespace-nowrap text-body">{day(c.createdAt)}</td>
           </tr>
-        );
-      })}
-    </Table>
+        ))}
+      </Table>
+    </>
   );
 }
 
 function Payouts({ rows }) {
   if (!rows.length) return <Empty>No payouts yet.</Empty>;
   return (
-    <Table head={['Paid on', 'Amount', 'Method', 'Reference', 'Commissions']}>
-      {rows.map((p) => (
-        <tr key={p.id}>
-          <td className="px-4 py-3 whitespace-nowrap text-body">{day(p.paidOn)}</td>
-          <td className="px-4 py-3 font-bold text-ink tabular-nums">
-            {rupees(p.amountMinor)}
-            {p.deductedMinor > 0 && <p className="text-[13px] font-normal text-muted">after {rupees(p.deductedMinor)} of refunds</p>}
-          </td>
-          <td className="px-4 py-3 text-body">{payoutMethod[p.method] || p.method}</td>
-          <td className="px-4 py-3 font-mono text-sm text-body">{p.reference}</td>
-          <td className="px-4 py-3 text-body">{p.commissions}</td>
-        </tr>
-      ))}
-    </Table>
+    <>
+      <CardList>
+        {rows.map((p) => (
+          <Card key={p.id}>
+            <div className="flex items-start justify-between gap-3">
+              <p className="font-bold text-ink">{day(p.paidOn)}</p>
+              <p className="text-lg leading-6 font-extrabold text-ink tabular-nums">{rupees(p.amountMinor)}</p>
+            </div>
+            {p.deductedMinor > 0 && <p className="mt-0.5 text-right text-[13px] text-muted">after {rupees(p.deductedMinor)} of refunds</p>}
+            <dl className="mt-3 grid gap-1.5 border-t border-line pt-3 text-sm">
+              <CardRow label="Method">{payoutMethod[p.method] || p.method}</CardRow>
+              <CardRow label="Reference"><span className="font-mono text-[13px] break-all">{p.reference}</span></CardRow>
+              <CardRow label="Commissions">{p.commissions}</CardRow>
+            </dl>
+          </Card>
+        ))}
+      </CardList>
+      <Table head={['Paid on', 'Amount', 'Method', 'Reference', 'Commissions']}>
+        {rows.map((p) => (
+          <tr key={p.id}>
+            <td className="px-4 py-3 whitespace-nowrap text-body">{day(p.paidOn)}</td>
+            <td className="px-4 py-3 font-bold text-ink tabular-nums">
+              {rupees(p.amountMinor)}
+              {p.deductedMinor > 0 && <p className="text-[13px] font-normal text-muted">after {rupees(p.deductedMinor)} of refunds</p>}
+            </td>
+            <td className="px-4 py-3 text-body">{payoutMethod[p.method] || p.method}</td>
+            <td className="px-4 py-3 font-mono text-sm break-all text-body">{p.reference}</td>
+            <td className="px-4 py-3 text-body">{p.commissions}</td>
+          </tr>
+        ))}
+      </Table>
+    </>
   );
 }
 
 function Performance({ dash }) {
+  const months = [...dash.months].reverse();
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-5 sm:gap-6">
       <TierCard dash={dash} />
-      <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
+      <div className="grid grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <section aria-labelledby="perf-title">
           <h3 id="perf-title" className="mb-3 text-lg font-extrabold text-ink">Last 6 months</h3>
+          <ul className="divide-y divide-line rounded-[20px] border border-line bg-white px-4 md:hidden">
+            {months.map((m) => (
+              <li key={m.month} className="flex items-center justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <p className="font-semibold text-ink">{monthName(m.month)}</p>
+                  <p className="text-[13px] text-muted">
+                    {m.leads} referral{m.leads === 1 ? '' : 's'} · {m.converted} subscribed
+                  </p>
+                </div>
+                <p className={cn('shrink-0 font-bold tabular-nums', m.earned ? 'text-ink' : 'text-muted')}>{rupees(m.earned)}</p>
+              </li>
+            ))}
+          </ul>
           <Table head={['Month', 'Referrals', 'Subscribed', 'Earned']}>
-            {[...dash.months].reverse().map((m) => (
+            {months.map((m) => (
               <tr key={m.month}>
                 <td className="px-4 py-3 font-semibold text-ink">{monthName(m.month)}</td>
                 <td className="px-4 py-3 text-body tabular-nums">{m.leads}</td>
@@ -353,7 +441,7 @@ function Performance({ dash }) {
             ))}
           </Table>
         </section>
-        <section aria-labelledby="rule-title" className="rounded-[20px] border border-line bg-white p-6">
+        <section aria-labelledby="rule-title" className="rounded-[20px] border border-line bg-white p-5 sm:p-6">
           <h3 id="rule-title" className="text-lg font-extrabold text-ink">How you earn</h3>
           <p className="mt-2 text-[15px] leading-relaxed text-body">{ruleText(dash.rule, dash.tier)}</p>
           <p className="mt-3 text-[15px] leading-relaxed text-body">
@@ -375,10 +463,10 @@ function Performance({ dash }) {
 }
 
 const TABS = [
-  { key: 'overview', label: 'Performance' },
-  { key: 'leads', label: 'Referrals' },
-  { key: 'commissions', label: 'Commissions' },
-  { key: 'payouts', label: 'Payouts' },
+  { key: 'overview', label: 'Performance', icon: TrendingUp },
+  { key: 'leads', label: 'Referrals', icon: Store },
+  { key: 'commissions', label: 'Commissions', icon: BadgeIndianRupee },
+  { key: 'payouts', label: 'Payouts', icon: Wallet },
 ];
 
 export default function PartnerDashboard() {
@@ -445,34 +533,34 @@ export default function PartnerDashboard() {
   const conversion = dash.leads ? Math.round((dash.converted / dash.leads) * 100) : 0;
 
   return (
-    <Container className="pt-10 pb-24">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-semibold text-muted">Partner dashboard</p>
-          <h1 className="text-[30px] leading-tight font-extrabold tracking-[-0.02em] text-ink sm:text-[36px]">Hello, {me.name.split(' ')[0]}</h1>
-        </div>
-        <div className="flex flex-wrap gap-2.5">
-          <Button variant="outline" size="sm" onClick={load} disabled={loading} aria-label="Refresh">
+    <Container className="pt-6 pb-14 sm:pt-10 sm:pb-24">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4">
+        <p className="text-sm font-semibold text-muted">Partner dashboard</p>
+        <h1 className="col-span-2 row-start-2 text-[26px] leading-tight font-extrabold tracking-[-0.02em] break-words text-ink max-sm:mt-1.5 sm:col-span-1 sm:text-[36px]">
+          Hello, {me.name.split(' ')[0]}
+        </h1>
+        <div className="col-start-2 row-start-1 flex gap-2 sm:row-span-2 sm:gap-2.5">
+          <Button variant="outline" size="sm" onClick={load} disabled={loading} aria-label="Refresh" className="max-sm:size-11 max-sm:px-0">
             <RefreshCw className={cn('size-4', loading && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />
-            Refresh
+            <span className="max-sm:hidden">Refresh</span>
           </Button>
-          <Button variant="outline" size="sm" onClick={logout}>
+          <Button variant="outline" size="sm" onClick={logout} aria-label="Sign out" className="max-sm:size-11 max-sm:px-0">
             <LogOut className="size-4" aria-hidden="true" />
-            Sign out
+            <span className="max-sm:hidden">Sign out</span>
           </Button>
         </div>
       </div>
 
-      <div className="mt-6">
+      <div className="mt-5 sm:mt-6">
         <ReferralCard me={me} />
       </div>
 
-      <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:mt-6 sm:grid-cols-6 lg:grid-cols-5">
         <Stat icon={ClipboardList} label="Total referrals" value={dash.leads} sub={`${dash.open} in progress`} />
         <Stat icon={CircleCheck} label="Subscribed" value={dash.converted} sub={`${conversion}% of referrals`} tone="ok" />
-        <Stat icon={BadgeIndianRupee} label="Earned" value={rupees(dash.money.earned)} sub="All commissions" />
-        <Stat icon={Wallet} label="Pending payout" value={rupees(unpaid)} sub={payoutSub} tone="warn" />
-        <Stat icon={Wallet} label="Paid to you" value={rupees(dash.money.paid)} sub={`${payouts.length} payout${payouts.length === 1 ? '' : 's'}`} tone="ok" />
+        <Stat icon={BadgeIndianRupee} wide label="Earned" value={rupees(dash.money.earned)} sub="All commissions" />
+        <Stat icon={Wallet} wide label="Pending payout" value={rupees(unpaid)} sub={payoutSub} tone="warn" />
+        <Stat icon={Wallet} wide label="Paid to you" value={rupees(dash.money.paid)} sub={`${payouts.length} payout${payouts.length === 1 ? '' : 's'}`} tone="ok" />
       </div>
 
       {dash.money.deductions > 0 && (
@@ -492,8 +580,8 @@ export default function PartnerDashboard() {
         </div>
       )}
 
-      <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label="Dashboard sections" className="flex max-w-full gap-1 overflow-x-auto rounded-2xl border border-line bg-white p-1">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 sm:mt-8">
+        <div role="tablist" aria-label="Dashboard sections" className="flex max-w-full gap-1 overflow-x-auto rounded-2xl border border-line bg-white p-1 max-sm:w-full max-sm:gap-0">
           {TABS.map((t) => (
             <button
               key={t.key}
@@ -503,14 +591,18 @@ export default function PartnerDashboard() {
               aria-selected={tab === t.key}
               aria-controls="tab-panel"
               onClick={() => setTab(t.key)}
-              className={cn('min-h-10 rounded-xl px-4 text-[15px] font-semibold whitespace-nowrap', tab === t.key ? 'bg-ink text-white' : 'text-body hover:bg-slate-50')}
+              className={cn(
+                'min-h-10 rounded-xl text-xs font-semibold whitespace-nowrap max-sm:flex max-sm:min-h-14 max-sm:flex-auto max-sm:flex-col max-sm:items-center max-sm:justify-center max-sm:gap-1 max-sm:px-0.5 sm:px-4 sm:text-[15px]',
+                tab === t.key ? 'bg-ink text-white' : 'text-body hover:bg-slate-50',
+              )}
             >
+              <t.icon className="size-[18px] sm:hidden" aria-hidden="true" />
               {t.label}
             </button>
           ))}
         </div>
         {!adding && (
-          <Button onClick={() => { setAdding(true); setNotice(''); setTab('leads'); }}>
+          <Button className="max-sm:order-first max-sm:w-full" onClick={() => { setAdding(true); setNotice(''); setTab('leads'); }}>
             <Plus className="size-4" aria-hidden="true" />
             Refer a business
           </Button>
@@ -531,7 +623,7 @@ export default function PartnerDashboard() {
         </div>
       )}
 
-      <div id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="mt-6">
+      <div id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="mt-5 sm:mt-6">
         {tab === 'overview' && <Performance dash={dash} />}
         {tab === 'leads' && <Leads leads={leads} onAdd={() => { setAdding(true); setNotice(''); }} />}
         {tab === 'commissions' && <Commissions rows={commissions} />}
