@@ -242,7 +242,7 @@ func effect(st changeState, p *PlanChangeJSON) string {
 	case p.When == "now":
 		return "Price " + price + " Takes effect now (no billing period has started yet); the next charge is at the new price."
 	default:
-		return "Price " + price + " Takes effect on " + p.EffectiveAt.UTC().Format("2 Jan 2006") +
+		return "Price " + price + " Takes effect on " + p.EffectiveAt.In(IST).Format("2 Jan 2006") +
 			", the end of the paid period; nothing is refunded and the next charge is at the new price."
 	}
 }

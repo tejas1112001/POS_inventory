@@ -79,13 +79,14 @@ func TestBillingReconcile(t *testing.T) {
 	require.Empty(t, open(id), "both sides agree")
 	require.Equal(t, [2]string{"exists", "provider answered 400 BAD_REQUEST_ERROR"}, open(gone)["fetch"])
 
-	// The provider halted it and moved the period: two differences.
+	// A state that says nothing about the payment, and another period: two
+	// differences.
 	later := end.Add(3 * 24 * time.Hour)
-	e.fake.SetStatus(sub.ID, "halted", &start, &later, 1)
+	e.fake.SetStatus(sub.ID, "expired", &start, &later, 1)
 	ours := before()
 	run()
 	d := open(id)
-	require.Equal(t, [2]string{"active", "halted"}, d["status"])
+	require.Equal(t, [2]string{"active", "expired"}, d["status"])
 	require.Equal(t, end.Format(time.RFC3339), d["period_end"][0])
 	require.Equal(t, 1, alerts(), "only the unknown subscription was seen twice so far")
 	run()
@@ -141,6 +142,7 @@ func TestBillingReconcile(t *testing.T) {
 	require.NoError(t, e.fake.CancelSubscription(ctx, ls.ID, false))
 	_, err = admin.Exec(ctx, `UPDATE platform.subscriptions SET status = 'cancelled', updated_at = now() WHERE tenant_id = $1`, lost)
 	require.NoError(t, err)
+	run()
 	require.Zero(t, run().Fixed)
 	require.NoError(t, admin.QueryRow(ctx, `SELECT status FROM platform.subscriptions WHERE tenant_id = $1`, lost).Scan(&subSt))
 	require.Equal(t, "cancelled", subSt)

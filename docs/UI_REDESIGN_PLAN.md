@@ -329,7 +329,7 @@ Speed and input:
 ### 8.1 What exists (from code and the sample-data screenshots)
 
 - **Tenants** list: search (name, subdomain, owner email), status filter, 50 per page; columns Name, Subdomain, Status, Plan, Owner; **New tenant**.
-- **Tenant page**: Overview (ID, owner, billing email, plan, created, last activity, schema version, storage, suspension, notes), Subscription (status, trial end, period end), Actions (Edit details, Change subdomain, Suspend / Reactivate, Delete / Restore, Owner sign-in link, Retry provisioning). Tabs: Billing (subscription actions, invoices, provider events), Exports (data export, restore tests), Audit.
+- **Tenant page**: Overview (ID, owner, billing email, plan, created, last activity, schema version, storage, suspension, notes), Subscription (status, trial end, period end), Actions (Edit details, Change subdomain, Suspend / Reactivate, Delete / Restore, Retry provisioning), Owner login (email and password state, Resend email, Copy link). Tabs: Billing (subscription actions, invoices, provider events), Exports (data export, restore tests), Audit.
 - **Plans**, **Billing**, **Audit log** pages. Sign-in with password + authenticator; step-up for sensitive actions.
 - CSP-clean: plain CSS with tokens in `global.css`, ESLint bans inline styles and HTML-from-strings. No violations at any width.
 - **At 360 px** (`admin-360_*`): the top menu wraps to two rows, the tenants table is cut off on the right (L5), action buttons wrap unevenly.

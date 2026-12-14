@@ -81,6 +81,9 @@ type rzInvoice struct {
 	IssuedAt       *int64 `json:"issued_at"`
 	PaidAt         *int64 `json:"paid_at"`
 	ShortURL       string `json:"short_url"`
+	PaymentID      string `json:"payment_id"`
+	BillingStart   *int64 `json:"billing_start"`
+	BillingEnd     *int64 `json:"billing_end"`
 }
 
 type rzPayment struct {
@@ -137,7 +140,8 @@ func (i rzInvoice) toInvoice() Invoice {
 		st = "issued"
 	}
 	return Invoice{ID: i.ID, SubscriptionID: i.SubscriptionID, AmountMinor: i.Amount, AmountPaidMinor: i.AmountPaid,
-		Currency: strings.ToUpper(i.Currency), Status: st, IssuedAt: unix(i.IssuedAt), PaidAt: unix(i.PaidAt), ShortURL: i.ShortURL}
+		Currency: strings.ToUpper(i.Currency), Status: st, IssuedAt: unix(i.IssuedAt), PaidAt: unix(i.PaidAt), ShortURL: i.ShortURL,
+		PaymentID: i.PaymentID, PeriodStart: unix(i.BillingStart), PeriodEnd: unix(i.BillingEnd)}
 }
 
 func parseRazorpay(raw []byte) (Event, error) {
@@ -170,7 +174,7 @@ func parseRazorpay(raw []byte) (Event, error) {
 			paid = &t
 		}
 		ev.Invoice = &Invoice{ID: pm.InvoiceID, SubscriptionID: ev.SubscriptionID, AmountMinor: pm.Amount, AmountPaidMinor: pm.Amount,
-			Currency: strings.ToUpper(pm.Currency), Status: "paid", IssuedAt: paid, PaidAt: paid}
+			Currency: strings.ToUpper(pm.Currency), Status: "paid", IssuedAt: paid, PaidAt: paid, PaymentID: pm.ID}
 	}
 	if ev.Invoice != nil && ev.Invoice.Currency == "" {
 		ev.Invoice.Currency = "INR"

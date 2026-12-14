@@ -20,13 +20,15 @@ import (
 type Fake struct {
 	Secret  []byte
 	PayBase string // checkout links: PayBase + subscription ID
-	mu      sync.Mutex
-	seq     atomic.Int64
-	run     string
-	subs    map[string]*Subscription
-	cancels map[string]bool   // subscription ID → at period end
-	pending map[string]string // subscription ID → plan scheduled for cycle end
-	invs    map[string][]Invoice
+	// PopupKey is what CheckoutKey answers ("": no popup).
+	PopupKey string
+	mu       sync.Mutex
+	seq      atomic.Int64
+	run      string
+	subs     map[string]*Subscription
+	cancels  map[string]bool   // subscription ID → at period end
+	pending  map[string]string // subscription ID → plan scheduled for cycle end
+	invs     map[string][]Invoice
 	// FailNext makes the next call return this error (tests).
 	FailNext error
 }
@@ -187,8 +189,8 @@ func (f *Fake) AddInvoice(subID string, inv Invoice) {
 	f.invs[subID] = append(f.invs[subID], inv)
 }
 
-// CheckoutKey implements Provider: the fake has no popup.
-func (f *Fake) CheckoutKey() string { return "" }
+// CheckoutKey implements Provider: no popup unless PopupKey is set.
+func (f *Fake) CheckoutKey() string { return f.PopupKey }
 
 // VerifyWebhook implements Provider with Razorpay's verification.
 func (f *Fake) VerifyWebhook(raw []byte, h http.Header) (Event, error) {

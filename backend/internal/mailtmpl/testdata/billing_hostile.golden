@@ -9,7 +9,7 @@ Because the payment for <script>alert('x')</script> {{.Secret}} Bcc: victim@evil
 
 Your data is kept. As soon as payment is made, the shop is active again.
 
-Reply to this email and we will send you a payment link.
+Reply to this email and we will help you pay and reopen your shop.
 
 -- 
 Sent by POS Cloud about the account of <script>alert('x')</script> {{.Secret}} Bcc: victim@evil.test.
@@ -27,7 +27,7 @@ Sent by POS Cloud about the account of <script>alert('x')</script> {{.Secret}} B
 <p style="margin:0 0 8px;">Hello,</p>
 <p style="margin:0 0 12px;">Because the payment for &lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; {{.Secret}} Bcc: victim@evil.test is overdue, the shop is suspended and nobody can sign in.</p>
 <p style="margin:0 0 12px;">Your data is kept. As soon as payment is made, the shop is active again.</p>
-<p style="margin:0 0 12px;">Reply to this email and we will send you a payment link.</p>
+<p style="margin:0 0 12px;">Reply to this email and we will help you pay and reopen your shop.</p>
 
 
 </td></tr>

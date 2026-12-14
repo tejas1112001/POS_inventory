@@ -61,6 +61,9 @@ type MailConfig struct {
 	Platform     mailer.Sender                     // nil: platform SMTP not configured
 	TenantSender func(mailer.Server) mailer.Sender // builds a guarded sender for tenant SMTP
 	OwnerInvite  func(context.Context, tenancy.Tenant) (string, time.Time, error)
+	// PayInApp: overdue shops pay in the app's popup, so their emails link to
+	// the shop and not to the provider's payment page.
+	PayInApp     bool
 	PublicScheme string
 	PublicPort   string // dev proxy port in links (empty in production)
 	BaseDomain   string
@@ -750,9 +753,37 @@ type billingData struct {
 	PeriodEnd  string `json:"period_end"`
 	PurgeAfter string `json:"purge_after"`
 	PayURL     string `json:"pay_url"`
+	// payment_receipt
+	Plan        string `json:"plan"`
+	Amount      string `json:"amount"`
+	PaidOn      string `json:"paid_on"`
+	PeriodStart string `json:"period_start"`
+	InvoiceID   string `json:"invoice_id"`
+	PaymentID   string `json:"payment_id"`
+	AutoRenews  bool   `json:"auto_renews"`
+	// renewal_upcoming (with plan and amount)
+	ChargeAt string `json:"charge_at"`
+	First    bool   `json:"first"`
 }
 
-// noticeDate picks the date a notice is about, as "02 Jan 2006" (UTC).
+func billingDay(v string) string {
+	t, err := time.Parse(time.RFC3339, v)
+	if err != nil {
+		return ""
+	}
+	return billing.Day(t)
+}
+
+func (d billingData) receipt() *mailtmpl.PaymentReceipt {
+	if d.Kind != billing.NoticeReceipt {
+		return nil
+	}
+	return &mailtmpl.PaymentReceipt{Plan: d.Plan, Amount: d.Amount, PaidOn: d.PaidOn, PeriodStart: billingDay(d.PeriodStart),
+		ValidUntil: billingDay(d.PeriodEnd), AutoRenews: d.AutoRenews, PaymentID: d.PaymentID, InvoiceID: d.InvoiceID}
+}
+
+// noticeDate picks the date a notice is about, as "02 Jan 2006" in India
+// (billing periods end at midnight there).
 func (d billingData) noticeDate() string {
 	v := d.PeriodEnd
 	switch {
@@ -762,12 +793,10 @@ func (d billingData) noticeDate() string {
 		v = d.GraceEnd
 	case d.Kind == billing.NoticePendingDeletion, strings.HasPrefix(d.Kind, billing.NoticeDeletionWarning):
 		v = d.PurgeAfter
+	case d.Kind == billing.NoticeRenewalSoon:
+		v = d.ChargeAt
 	}
-	t, err := time.Parse(time.RFC3339, v)
-	if err != nil {
-		return ""
-	}
-	return t.UTC().Format("02 Jan 2006")
+	return billingDay(v)
 }
 
 // deliverBillingNotice sends a billing notice by platform mail to the
@@ -784,8 +813,12 @@ func (m *Mailer) deliverBillingNotice(ctx context.Context, r row) outcome {
 		}
 		return outcome{status: "retry", class: "transient", detail: "registry lookup failed", retryAt: time.Now().Add(backoff(r.attempts))}
 	}
+	if m.c.PayInApp {
+		d.PayURL = ""
+	}
 	rendered, err := mailtmpl.RenderBillingNotice(mailtmpl.BillingNotice{Kind: d.Kind, TenantName: t.Name,
-		PlatformName: m.c.PlatformName, Date: d.noticeDate(), PayURL: d.PayURL, TenantURL: m.signInURL(t)})
+		PlatformName: m.c.PlatformName, Date: d.noticeDate(), PayURL: d.PayURL, TenantURL: m.signInURL(t), Receipt: d.receipt(),
+		Plan: d.Plan, Amount: d.Amount, FirstPayment: d.First})
 	if err != nil {
 		return outcome{status: "dead", class: "permanent", detail: "template failed"}
 	}

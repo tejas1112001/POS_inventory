@@ -82,6 +82,9 @@ type Invoice struct {
 	IssuedAt        *time.Time
 	PaidAt          *time.Time
 	ShortURL        string
+	PaymentID       string     `json:",omitempty"`
+	PeriodStart     *time.Time `json:",omitempty"` // the paid period, when the provider says
+	PeriodEnd       *time.Time `json:",omitempty"`
 }
 
 // Event is a verified, parsed provider event.
@@ -98,6 +101,7 @@ type Event struct {
 	PaidCount      int
 	TenantID       string // notes.tenant_id
 	Invoice        *Invoice
+	PeriodPaid     bool // the period was checked against the paid invoices (pull)
 }
 
 // Sub is the stored subscription state that Apply and Tick read and write.
@@ -118,7 +122,6 @@ type Sub struct {
 
 // Notice kinds (BILLING_DESIGN §6).
 const (
-	NoticeRenewal       = "renewal_success"
 	NoticePaymentFailed = "payment_failed"
 	NoticeSuspended     = "suspended"
 	NoticeReactivated   = "reactivated"
@@ -146,7 +149,7 @@ const (
 // Config holds the lifecycle settings (Q-14).
 type Config struct {
 	GraceDays int
-	// TrialChargeWait is how long a trial with a provider subscription
+	// TrialChargeWait is how long a trial with a payment method set up
 	// may run past trial_end before Tick makes it read-only (the first
 	// charge is usually seconds away).
 	TrialChargeWait time.Duration
@@ -197,6 +200,24 @@ func Next(from Status, ev EventType) Status {
 	return from
 }
 
+// bringsPeriod reports whether the period an event carries is one the shop
+// has paid for (or had anyway): not the one whose payment failed.
+func bringsPeriod(from Status, ev EventType) bool {
+	switch ev {
+	case EvPending, EvHalted:
+		return false
+	case EvCancelled, EvCompleted, EvPaused, EvUpdated:
+		return from != PastDue && from != Grace && from != Suspended
+	}
+	return true
+}
+
+// awaitingFirstPayment reports a shop that was created "pay first" and has
+// never been open.
+func awaitingFirstPayment(s Sub) bool {
+	return s.Status == ReadOnly && s.TrialEnd == nil && s.PeriodStart == nil
+}
+
 func day(t time.Time) string { return t.UTC().Format("2006-01-02") }
 
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
@@ -229,11 +250,13 @@ func Apply(cur Sub, ev Event, now time.Time, cfg Config) Result {
 	if ev.ProviderStatus != "" {
 		s.ProviderStatus = ev.ProviderStatus
 	}
-	if ev.CurrentStart != nil {
-		s.PeriodStart = ev.CurrentStart
-	}
-	if ev.CurrentEnd != nil {
-		s.PeriodEnd = ev.CurrentEnd
+	if ev.PeriodPaid || bringsPeriod(cur.Status, ev.Type) {
+		if ev.CurrentStart != nil {
+			s.PeriodStart = ev.CurrentStart
+		}
+		if ev.CurrentEnd != nil {
+			s.PeriodEnd = ev.CurrentEnd
+		}
 	}
 	res := Result{Outcome: OutcomeApplied, Invoice: ev.Invoice}
 	to := Next(cur.Status, ev.Type)
@@ -244,14 +267,10 @@ func Apply(cur Sub, ev Event, now time.Time, cfg Config) Result {
 		s.CancelAtPeriodEnd = false
 		switch cur.Status {
 		case Suspended, ReadOnly, Expired, Cancelled:
-			res.Notices = append(res.Notices, Notice{NoticeReactivated, stamp(at)})
-		}
-		if ev.Type == EvCharged && ev.PaidCount > 1 {
-			key := ev.ID
-			if ev.Invoice != nil && ev.Invoice.ID != "" {
-				key = ev.Invoice.ID
+			if awaitingFirstPayment(cur) {
+				break // the shop opens for the first time: the receipt is enough
 			}
-			res.Notices = append(res.Notices, Notice{NoticeRenewal, key})
+			res.Notices = append(res.Notices, Notice{NoticeReactivated, stamp(at)})
 		}
 	case EvPending:
 		if to == PastDue && s.GraceEnd == nil {
@@ -272,7 +291,12 @@ func Apply(cur Sub, ev Event, now time.Time, cfg Config) Result {
 			}
 		}
 	case EvCancelled:
-		s.CancelledAt = &at
+		if cur.Status != Cancelled || cur.CancelledAt == nil {
+			s.CancelledAt = &at
+		}
+		if cur.Status == Trialing && cur.TrialEnd != nil && now.Before(*cur.TrialEnd) {
+			to = Trialing // only the payment set up for later is gone: the free days stay
+		}
 		s.CancelAtPeriodEnd = false
 	case EvResumed:
 		if cur.Status == ReadOnly {
@@ -296,7 +320,7 @@ func Tick(cur Sub, now time.Time, cfg Config) (Sub, []Notice, bool) {
 			return cur, nil, false
 		}
 		end := *cur.TrialEnd
-		if cur.ProviderSubID != "" {
+		if hasProviderSub(cur) { // payment set up, not only a popup that was opened
 			end = end.Add(cfg.TrialChargeWait)
 		}
 		if now.Before(end) {
@@ -321,7 +345,8 @@ func Tick(cur Sub, now time.Time, cfg Config) (Sub, []Notice, bool) {
 }
 
 // Reminders are the dated notices due now (BILLING_DESIGN §6): trial and
-// paid-period endings 7, 3 and 1 days ahead, and grace ending 1 day ahead.
+// paid-period endings 7, 3 and 1 days ahead, an automatic payment 3 days
+// ahead, and grace ending 1 day ahead.
 // The period key makes each one unique per date.
 func Reminders(s Sub, now time.Time) []Notice {
 	var out []Notice
@@ -336,6 +361,12 @@ func Reminders(s Sub, now time.Time) []Notice {
 				return
 			}
 		}
+	}
+	if at, _, ok := nextCharge(s, now); ok {
+		if at.Sub(now) <= RenewalEmailAhead {
+			out = append(out, Notice{NoticeRenewalSoon, day(at)})
+		}
+		return out // it renews by itself: nothing ends
 	}
 	switch s.Status {
 	case Trialing:

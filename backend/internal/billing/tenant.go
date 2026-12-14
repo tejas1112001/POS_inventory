@@ -41,6 +41,7 @@ func (a *TenantAPI) Mount(rt *rbac.Router) {
 	})).Handler
 	rt.Handle(http.MethodGet, "/billing/subscription", rbac.Require("billing", "view"), a.subscription)
 	rt.Handle(http.MethodPost, "/billing/checkout", rbac.Require("billing", "manage").ReadOnlyOK(), perUser(http.HandlerFunc(a.checkout)).ServeHTTP)
+	rt.Handle(http.MethodPost, "/billing/update-card", rbac.Require("billing", "manage"), perUser(http.HandlerFunc(a.updateCard)).ServeHTTP)
 	perUserConfirm := httprate.NewRateLimiter(30, time.Minute, httprate.WithKeyFuncs(func(r *http.Request) (string, error) {
 		p, _ := auth.PrincipalFrom(r.Context())
 		t, _ := tenancy.TenantFrom(r.Context())
@@ -104,9 +105,10 @@ type SubscriptionJSON struct {
 	GraceEnd          *time.Time    `json:"graceEnd"`
 	CancelAtPeriodEnd bool          `json:"cancelAtPeriodEnd"`
 	CancelledAt       *time.Time    `json:"cancelledAt"`
-	Subscribed        bool          `json:"subscribed"`   // a checkout was started at least once
-	CanSubscribe      bool          `json:"canSubscribe"` // checkout would be accepted now
-	PaymentReady      bool          `json:"paymentReady"` // in trial, payment set up: the plan starts at trial end
+	Subscribed        bool          `json:"subscribed"`    // a checkout was started at least once
+	CanSubscribe      bool          `json:"canSubscribe"`  // checkout would be accepted now
+	CanUpdateCard     bool          `json:"canUpdateCard"` // a renewal failed and is being retried: POST /billing/update-card
+	PaymentReady      bool          `json:"paymentReady"`  // in trial, payment set up: the plan starts at trial end
 	CheckoutURL       *string       `json:"checkoutUrl"`
 	BillingEnabled    bool          `json:"billingEnabled"`
 	Usage             Usage         `json:"usage"`
@@ -163,6 +165,10 @@ func (a *TenantAPI) subscription(w http.ResponseWriter, r *http.Request) {
 		sub.Status = Status(out.Status)
 		out.Subscribed = sub.ProviderSubID != ""
 		out.CanSubscribe = out.BillingEnabled && CanCheckout(sub)
+		if out.BillingEnabled && a.Svc.Provider.CheckoutKey() != "" {
+			out.CanUpdateCard = canUpdateCard(sub)
+			out.CheckoutURL = nil // everything is paid in the popup
+		}
 		out.PaymentReady = sub.Status == Trialing && sub.ProviderStatus == provAuthenticated
 		out.Usage.StorageMB = (storage + (1<<20 - 1)) >> 20
 		rows, err := tx.Query(ctx, qMyInvoices, t.ID)
@@ -222,6 +228,7 @@ type CheckoutJSON struct {
 	KeyID          string `json:"keyId"` // public
 	SubscriptionID string `json:"subscriptionId"`
 	Email          string `json:"email"`
+	UpdateCard     bool   `json:"updateCard,omitempty"` // open the popup to change the card of this subscription
 }
 
 // sameStart reports whether two first-charge times are the same.
@@ -271,7 +278,7 @@ func (a *TenantAPI) checkout(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, a.providerErr(ctx, err))
 		return
 	}
-	var unused string // an unpaid checkout the new one replaces
+	var unused string // an unpaid or halted subscription the new one replaces
 	err = a.Svc.Sessions.InPlatformTx(ctx, tenancy.TxOptions{Access: tenancy.ReadWrite}, func(tx tenancy.PlatformTx) error {
 		var planID int64
 		var providerPlan, interval string
@@ -320,6 +327,9 @@ func (a *TenantAPI) checkout(w http.ResponseWriter, r *http.Request) {
 			}
 			unused = prev.ID
 		}
+		if prev.ID != "" && prev.ID == r.ProviderSubID && prev.Status == provHalted {
+			unused = prev.ID // the provider gave up on it: the new one takes over
+		}
 		sub, err := a.Svc.Provider.CreateSubscription(ctx, req)
 		if err != nil {
 			return a.providerErr(ctx, err)
@@ -344,13 +354,48 @@ func (a *TenantAPI) checkout(w http.ResponseWriter, r *http.Request) {
 	if unused != "" {
 		// Best effort, so its link cannot be paid by mistake later.
 		if err := a.Svc.Provider.CancelSubscription(ctx, unused, false); err != nil && a.Svc.Log != nil {
-			a.Svc.Log.WarnContext(ctx, "unpaid checkout not cancelled at the provider", slog.String("subscription", unused), slog.Any("err", err))
+			a.Svc.Log.WarnContext(ctx, "replaced subscription not cancelled at the provider", slog.String("subscription", unused), slog.Any("err", err))
 		}
 	}
 	_ = a.Svc.Sessions.InTenantTx(ctx, t, tenancy.TxOptions{Access: tenancy.ReadWrite}, func(tx tenancy.TenantTx) error {
 		return audit.Write(ctx, tx, audit.Entry{ActorID: p.UserID, Action: "billing.checkout", Entity: "subscription",
 			EntityID: providerSub, After: map[string]any{"plan": code}, RequestID: httpx.RequestID(ctx), UserAgent: r.UserAgent()})
 	})
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// updateCard is POST /api/billing/update-card: what the popup needs to take
+// an overdue renewal from another card. The browser then calls confirm.
+func (a *TenantAPI) updateCard(w http.ResponseWriter, r *http.Request) {
+	if a.Svc.Provider == nil || a.Svc.Provider.CheckoutKey() == "" {
+		httpx.WriteError(w, r, apperr.Unavailable())
+		return
+	}
+	ctx, t := r.Context(), tenantOf(r)
+	// A retry may have worked, or been the last one, since the page opened.
+	if _, _, err := a.Svc.Pull(ctx, t.ID); err != nil {
+		httpx.WriteError(w, r, a.providerErr(ctx, err))
+		return
+	}
+	out := CheckoutJSON{KeyID: a.Svc.Provider.CheckoutKey(), UpdateCard: true}
+	err := a.Svc.Sessions.InPlatformTx(ctx, tenancy.TxOptions{Access: tenancy.ReadOnly}, func(tx tenancy.PlatformTx) error {
+		s, err := scanSub(tx.QueryRow(ctx, `SELECT `+subCols+` FROM platform.subscriptions WHERE tenant_id = $1`, t.ID))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.NotFound()
+		}
+		if err != nil {
+			return err
+		}
+		if !canUpdateCard(s.Sub) {
+			return apperr.Conflict(apperr.CodeInvalidState, "The payment status has changed. Look at your plan again.")
+		}
+		out.SubscriptionID = s.ProviderSubID
+		return tx.QueryRow(ctx, `SELECT coalesce(billing_email, owner_email)::text FROM platform.tenants WHERE id = $1`, t.ID).Scan(&out.Email)
+	})
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
@@ -420,7 +465,7 @@ func BannerFor(s Sub, now time.Time) *Banner {
 		if t == nil {
 			return ""
 		}
-		return t.UTC().Format("02 Jan 2006")
+		return Day(*t)
 	}
 	b := &Banner{ID: "billing", Kind: "billing"}
 	switch {
@@ -455,6 +500,19 @@ func (a *TenantAPI) banners(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			return err
+		}
+		// Only the people who handle the bill hear about a coming payment;
+		// a warning is for everyone.
+		if at, _, ok := nextCharge(s.Sub, a.Svc.now()); ok {
+			if !p.Has("billing:manage") || at.Sub(a.Svc.now()) > RenewalBannerAhead {
+				return nil
+			}
+			plan, amount, err := nextPrice(r.Context(), tx, t.ID)
+			if err != nil {
+				return err
+			}
+			out = append(out, *renewalBanner(s.Sub, a.Svc.now(), plan, amount))
+			return nil
 		}
 		if b := BannerFor(s.Sub, a.Svc.now()); b != nil {
 			if !p.Has("billing:manage") {

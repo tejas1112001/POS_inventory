@@ -131,6 +131,50 @@ func TestProvisionHappyPath(t *testing.T) {
 	}))
 }
 
+// A pay-first shop is read-only and waits for its first payment; an
+// explicit trial opens any plan for 14 days; without a start mode the
+// plan's trial days decide.
+func TestStartModes(t *testing.T) {
+	ctx := context.Background()
+	admin := tdb.Admin(t)
+	_, err := admin.Exec(ctx, `INSERT INTO platform.plans (code, name, price_minor, billing_interval, trial_days, limits, features, is_public)
+		SELECT 'no_trial_test', 'No trial', 49900, 'monthly', 0, limits, features, true FROM platform.plans WHERE code = 'trial'`)
+	require.NoError(t, err)
+	reg := tenancy.NewRegistry(tenancy.NewSessions(tdb.AppPool(t, 2), 5*time.Second, nil, nil), nil)
+	for _, c := range []struct {
+		slug, plan, mode string
+		waits            bool
+	}{
+		{"pay-first", "trial", provisioning.StartPayFirst, true},
+		{"no-days", "no_trial_test", "", true},
+		{"trial-any", "no_trial_test", provisioning.StartTrial, false},
+	} {
+		s := slug(c.slug)
+		res, err := orch().Provision(ctx, provisioning.Request{Slug: s, Name: s, OwnerEmail: "o@" + s + ".test", PlanCode: c.plan, StartMode: c.mode})
+		require.NoError(t, err, c.slug)
+		tn, err := reg.BySlug(ctx, s)
+		require.NoError(t, err, c.slug)
+		require.Equal(t, c.waits, tn.AwaitingPayment, c.slug)
+		var status string
+		var trialEnd, restricted *time.Time
+		require.NoError(t, admin.QueryRow(ctx, `SELECT s.status, s.trial_end, t.restricted_at FROM platform.subscriptions s
+			JOIN platform.tenants t ON t.id = s.tenant_id WHERE t.id = $1`, res.TenantID).Scan(&status, &trialEnd, &restricted))
+		require.Equal(t, status, tn.Status, c.slug)
+		require.Equal(t, status, res.Status, c.slug)
+		if c.waits {
+			require.Equal(t, "read_only", status, c.slug)
+			require.Nil(t, trialEnd, c.slug)
+			require.NotNil(t, restricted, c.slug)
+			continue
+		}
+		require.Equal(t, "trialing", status, c.slug)
+		require.WithinDuration(t, time.Now().Add(14*24*time.Hour), *trialEnd, time.Hour, c.slug)
+		require.Nil(t, restricted, c.slug)
+	}
+	_, err = orch().Provision(ctx, provisioning.Request{Slug: slug("bad-mode"), Name: "x", OwnerEmail: "a@b.test", StartMode: "free"})
+	require.Error(t, err)
+}
+
 func TestGrantMatrix(t *testing.T) {
 	ctx := context.Background()
 	admin := tdb.Admin(t)

@@ -58,6 +58,8 @@ Steps:
 
 Result:
 
+2026-12-14: built so that it does not depend on the answer. While Razorpay retries (`pending`), Billing opens the popup with `subscription_card_change`; once `halted`, the shop starts a new subscription and the old one is cancelled. The card-change popup opens with a real test subscription (an active one; it offers UPI, cards and eMandate). A card change on an active subscription works: ₹5 taken and refunded, a new card token. A signed local `subscription.pending` made the shop overdue, both emails went out, and opening Billing put it back to active because Razorpay said so. **Real failed renewal, 2026-12-14** ("Charge this now" on `sub_UBzlYa5XlDAr6E`; two charges were made): charges took about 6 minutes to settle, one became `captured`, the other `failed` ("Mandate debit not as per frequency", a limit of simulating months in one day). The subscription stayed `active` (never seen `pending`), `current_end` moved on to the unpaid months, the failed month's invoice stayed `issued`. A card change took only ₹5 (refunded) and did not charge that invoice. Opening Checkout with the invoice's `order_id` shows ₹499, but paying it answers 500 from Razorpay (card and netbanking). So a failed month is paid by starting the plan again. Still open: whether a subscription in `pending` is charged after a card change.
+
 ### R2: period dates after revival or a new subscription
 
 Why: `current_period_end` drives read-only and reminders.
@@ -73,6 +75,8 @@ Result:
 Why: our grace period (`BILLING_GRACE_DAYS`, 7 days by default) starts at the first `subscription.pending`, or at `halted` if no `pending` came first. `payment.failed` alone changes nothing. Grace should not run out long before Razorpay stops retrying.
 
 Steps: from a failing payment, record when each `payment.failed`, `subscription.pending` and `subscription.halted` arrives. Also check whether test mode lets you speed this up.
+
+Razorpay's documentation (read 2026-12-14): cards and UPI are retried on the next 3 days (T+1, T+2, T+3), then `halted`. So 7 days of grace is enough; not confirmed by a test.
 
 Expected: Razorpay's documentation describes several retries over a few days. If `halted` comes later than 7 days after the first failure, raise `BILLING_GRACE_DAYS`. Today a `halted` within grace keeps the grace end date, and a `halted` after it suspends at once.
 

@@ -55,7 +55,23 @@ type Request struct {
 	// BusinessType is the industry preset (default retail). It switches on
 	// the type's recommended modules and seeds its starting data.
 	BusinessType string
+	// StartMode is StartTrial, StartPayFirst or empty. Empty follows the
+	// plan: a trial when it has trial days, else pay first.
+	StartMode string
 }
+
+// Start modes of a new shop.
+const (
+	// StartTrial opens the shop for the plan's trial days (DefaultTrialDays
+	// when the plan has none).
+	StartTrial = "trial"
+	// StartPayFirst keeps the shop read-only until its first payment. Its
+	// subscription has no trial_end, which is how it differs from an ended
+	// trial (tenancy.Tenant.AwaitingPayment).
+	StartPayFirst = "pay_first"
+
+	DefaultTrialDays = 14
+)
 
 // options are the non-secret request fields replayed on retry.
 type options struct {
@@ -66,6 +82,7 @@ type options struct {
 	Timezone  string `json:"timezone"`
 	// BusinessType is empty in runs recorded before industry Phase 1 (retail).
 	BusinessType string `json:"business_type,omitempty"`
+	StartMode    string `json:"start_mode,omitempty"`
 }
 
 // Result describes a provisioned tenant.
@@ -130,6 +147,9 @@ func (o *Orchestrator) validate(req *Request) error {
 	req.BusinessType = strings.ToLower(strings.TrimSpace(req.BusinessType))
 	if req.BusinessType == "" {
 		req.BusinessType = modules.Retail
+	}
+	if req.StartMode != "" && req.StartMode != StartTrial && req.StartMode != StartPayFirst {
+		fields["startMode"] = "use trial or pay_first"
 	}
 	if !modules.ValidType(req.BusinessType) {
 		fields["businessType"] = "use " + modules.TypeChoices()
@@ -205,7 +225,7 @@ func (o *Orchestrator) Provision(ctx context.Context, req Request) (Result, erro
 	if err != nil {
 		return Result{}, err
 	}
-	optsJSON, _ := json.Marshal(options{req.OwnerName, req.PlanCode, req.Currency, req.Locale, req.Timezone, req.BusinessType})
+	optsJSON, _ := json.Marshal(options{req.OwnerName, req.PlanCode, req.Currency, req.Locale, req.Timezone, req.BusinessType, req.StartMode})
 	var runID int64
 	err = withSQLTx(ctx, pconn, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO platform.tenants (id, schema_name, db_role, slug, name, status, plan_id, owner_email, business_type)
@@ -264,7 +284,7 @@ func (o *Orchestrator) Retry(ctx context.Context, tenantID string) (Result, erro
 	var opts options
 	_ = json.Unmarshal(optsRaw, &opts)
 	req.OwnerName, req.PlanCode, req.Currency, req.Locale, req.Timezone = opts.OwnerName, opts.PlanCode, opts.Currency, opts.Locale, opts.Timezone
-	req.BusinessType = opts.BusinessType
+	req.BusinessType, req.StartMode = opts.BusinessType, opts.StartMode
 	if err := o.validate(&req); err != nil {
 		return Result{}, err
 	}
@@ -302,6 +322,8 @@ func (o *Orchestrator) inject(step int) error {
 func (o *Orchestrator) run(ctx context.Context, pconn *sql.DB, runID int64, t migrate.Target, req Request, planID int64) (Result, error) {
 	res := Result{TenantID: t.ID, Slug: req.Slug, TenantURL: o.publicScheme + "://" + req.Slug + "." + o.baseDomain}
 
+	payFirst := req.StartMode == StartPayFirst
+
 	steps := []struct {
 		n  int
 		fn func() error
@@ -319,10 +341,16 @@ func (o *Orchestrator) run(ctx context.Context, pconn *sql.DB, runID int64, t mi
 			return err
 		}},
 		{StepTrial, func() error {
+			if req.StartMode == "" {
+				if err := pconn.QueryRowContext(ctx, `SELECT trial_days = 0 FROM platform.plans WHERE id = $1`, planID).Scan(&payFirst); err != nil {
+					return err
+				}
+			}
 			_, err := pconn.ExecContext(ctx, `INSERT INTO platform.subscriptions (tenant_id, plan_id, status, trial_end)
-				SELECT $1, p.id, 'trialing', now() + make_interval(days => p.trial_days)
+				SELECT $1, p.id, CASE WHEN $3::boolean THEN 'read_only' ELSE 'trialing' END,
+					CASE WHEN NOT $3::boolean THEN now() + make_interval(days => coalesce(nullif(p.trial_days, 0), $4::int)) END
 				FROM platform.plans p WHERE p.id = $2
-				ON CONFLICT (tenant_id) DO NOTHING`, t.ID, planID)
+				ON CONFLICT (tenant_id) DO NOTHING`, t.ID, planID, payFirst, DefaultTrialDays)
 			return err
 		}},
 	}
@@ -340,7 +368,14 @@ func (o *Orchestrator) run(ctx context.Context, pconn *sql.DB, runID int64, t mi
 
 	// Step 9: live. The tenants trigger sends tenant_changed, which flushes
 	// every registry cache (including negative entries for this slug).
-	if _, err := pconn.ExecContext(ctx, `UPDATE platform.tenants SET status = 'trialing', updated_at = now() WHERE id = $1`, t.ID); err != nil {
+	// A pay-first shop is read-only from the start, so its deletion clock
+	// (restricted_at) starts too.
+	status := "trialing"
+	if payFirst {
+		status = "read_only"
+	}
+	if _, err := pconn.ExecContext(ctx, `UPDATE platform.tenants SET status = $2::text,
+			restricted_at = CASE WHEN $2::text = 'read_only' THEN now() END, updated_at = now() WHERE id = $1`, t.ID, status); err != nil {
 		o.fail(ctx, pconn, runID, t, StepActivate, err)
 		return Result{TenantID: t.ID, Status: "failed"}, err
 	}
@@ -354,7 +389,7 @@ func (o *Orchestrator) run(ctx context.Context, pconn *sql.DB, runID int64, t mi
 		o.log.WarnContext(ctx, "welcome email not queued", slog.String("tenant_id", t.ID), slog.Any("err", err))
 	}
 	_, _ = pconn.ExecContext(ctx, `UPDATE platform.provisioning_runs SET step = 10, status = 'succeeded', finished_at = now() WHERE id = $1`, runID)
-	res.Status = "trialing"
+	res.Status = status
 	o.log.InfoContext(ctx, "tenant provisioned", slog.String("tenant_id", t.ID), slog.String("slug", req.Slug))
 	return res, nil
 }

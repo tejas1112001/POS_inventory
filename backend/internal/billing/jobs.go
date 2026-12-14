@@ -23,7 +23,7 @@ const (
 	qDueReminders = `SELECT id FROM platform.subscriptions
 		WHERE (status = 'trialing' AND trial_end > $1 AND trial_end <= $1 + interval '8 days')
 		   OR (status IN ('past_due','grace') AND grace_end > $1 AND grace_end <= $1 + interval '1 day')
-		   OR ((status = 'cancelled' OR (status = 'active' AND cancel_at_period_end))
+		   OR (status IN ('active','cancelled')
 		       AND current_period_end > $1 AND current_period_end <= $1 + interval '8 days')
 		ORDER BY id LIMIT 5000`
 	qReadSubByID = `SELECT ` + subCols + ` FROM platform.subscriptions WHERE id = $1`
@@ -92,6 +92,9 @@ func (s *Service) RunLifecycle(ctx context.Context) (int, error) {
 				if _, err := Notify(ctx, tx, r.tenantID, n, noticeData(next, Event{})); err != nil {
 					return err
 				}
+				if err := s.tellInbox(ctx, tx, r.tenantID, n, next); err != nil {
+					return err
+				}
 			}
 			changed++
 			return nil
@@ -104,7 +107,8 @@ func (s *Service) RunLifecycle(ctx context.Context) (int, error) {
 }
 
 // RunReminders sends the dated reminders that are due (trial and
-// subscription ending in 7/3/1 days, grace ending in a day). The notice
+// subscription ending in 7/3/1 days, an automatic payment in 3 days, grace
+// ending in a day). The notice
 // log's unique key makes each one go out once, also when two runs
 // overlap. It returns how many notices were queued.
 func (s *Service) RunReminders(ctx context.Context) (int, error) {
@@ -121,7 +125,16 @@ func (s *Service) RunReminders(ctx context.Context) (int, error) {
 				return err
 			}
 			for _, n := range Reminders(r.Sub, now) {
-				ok, err := Notify(ctx, tx, r.tenantID, n, noticeData(r.Sub, Event{}))
+				data := noticeData(r.Sub, Event{})
+				if n.Kind == NoticeRenewalSoon {
+					at, first, _ := nextCharge(r.Sub, now)
+					plan, amount, err := nextPrice(ctx, tx, r.tenantID)
+					if err != nil {
+						return err
+					}
+					data["plan"], data["amount"], data["charge_at"], data["first"] = plan, amount, at.UTC().Format(time.RFC3339), first
+				}
+				ok, err := Notify(ctx, tx, r.tenantID, n, data)
 				if err != nil {
 					return err
 				}

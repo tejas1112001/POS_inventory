@@ -77,6 +77,15 @@ func TestConsoleBilling(t *testing.T) {
 		"ownerEmail": "owner@billing-desk.test", "ownerName": "Mira"})
 	require.Equal(t, 202, created.Code, created.Raw)
 	id := created.Body["id"].(string)
+	// Pay first needs a plan shops can buy.
+	first := call("POST", "/tenants", map[string]string{"name": "Pays First", "slug": "billing-first",
+		"ownerEmail": "owner@billing-first.test", "startMode": "pay_first"})
+	require.Equal(t, 400, first.Code, first.Raw)
+	require.Contains(t, first.Raw, "planCode")
+	first = call("POST", "/tenants", map[string]string{"name": "Pays First", "slug": "billing-first",
+		"ownerEmail": "owner@billing-first.test", "planCode": "starter_test", "startMode": "pay_first"})
+	require.Equal(t, 202, first.Code, first.Raw)
+	require.Equal(t, "read_only", first.Body["status"])
 	bystander := call("POST", "/tenants", map[string]string{"name": "Billing Bystander", "slug": "billing-bystander",
 		"ownerEmail": "owner@billing-bystander.test", "ownerName": "Anu"})
 	require.Equal(t, 202, bystander.Code, bystander.Raw)

@@ -228,7 +228,8 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, opts ...Opti
 		Cfg: billing.Config{GraceDays: cfg.BillingGraceDays, TrialChargeWait: billing.DefaultConfig.TrialChargeWait,
 			ReadOnlyDays: cfg.ReadOnlyDays, RetentionDays: cfg.RetentionDays},
 		MaxAge: cfg.WebhookMaxAge, Metrics: a.metrics, Log: log,
-		Inbox: cfg.ContactEmail, WebhookQuietAfter: time.Duration(cfg.BillingWebhookQuietHours) * time.Hour}
+		Inbox: cfg.ContactEmail, WebhookQuietAfter: time.Duration(cfg.BillingWebhookQuietHours) * time.Hour,
+		MailQueued: a.mailQueued}
 	a.partners = partners.NewService(partners.Config{
 		Sessions: a.sessions, Hasher: security.NewHasher(security.TenantArgon2, 4),
 		BaseDomain: cfg.BaseDomain, PublicScheme: cfg.PublicScheme, PublicPort: cfg.PublicPort,
@@ -443,6 +444,7 @@ func (a *App) newWorker(cfg *config.Config, log *slog.Logger, env *secrets.Envel
 			OwnerInvite: func(ctx context.Context, t tenancy.Tenant) (string, time.Time, error) {
 				return authSvc.OwnerInviteLink(ctx, t, auth.Meta{RequestID: "worker"})
 			},
+			PayInApp:     a.billing.Provider != nil && a.billing.Provider.CheckoutKey() != "",
 			PublicScheme: cfg.PublicScheme, PublicPort: cfg.PublicPort, BaseDomain: cfg.BaseDomain, PlatformName: cfg.PlatformName,
 			MailFrom: cfg.MailFromAddress, MailDomain: cfg.MailDomain(), Metrics: a.metrics, Log: log,
 		},
@@ -545,6 +547,32 @@ func (a *App) platformAPI(cfg *config.Config, log *slog.Logger, network httpx.Ne
 			}
 			return authSvc.OwnerInviteLink(ctx, t, auth.Meta{IP: m.IP, UserAgent: m.UserAgent, RequestID: m.RequestID})
 		},
+		OwnerAccess: func(ctx context.Context, id string) (platform.OwnerAccess, error) {
+			t, err := a.registry.ByID(ctx, id)
+			if err != nil {
+				return platform.OwnerAccess{}, err
+			}
+			o, err := authSvc.OwnerLogin(ctx, t)
+			if err != nil {
+				return platform.OwnerAccess{}, err
+			}
+			v := platform.OwnerAccess{Email: o.Email, Name: o.Name, PasswordSet: o.HasPassword, LastLoginAt: o.LastLoginAt}
+			if r := o.Reset; r != nil {
+				v.Reset = &platform.OwnerMail{Kind: "reset", Status: r.Status, QueuedAt: r.QueuedAt, SentAt: r.SentAt, Error: r.Error}
+				if r.Status == "pending" || r.Status == "failed" {
+					v.Reset.NextTryAt = &r.NextTryAt
+				}
+			}
+			return v, nil
+		},
+		SendOwnerReset: func(ctx context.Context, id string, m platform.Meta) error {
+			t, err := a.registry.ByID(ctx, id)
+			if err != nil {
+				return err
+			}
+			return authSvc.SendOwnerReset(ctx, t, auth.Meta{IP: m.IP, UserAgent: m.UserAgent, RequestID: m.RequestID})
+		},
+		MailQueued: a.mailQueued,
 	})
 	h := platform.NewHTTP(svc, network, cfg.PlatformIPAllowlist, a.metrics, cfg.PublicScheme)
 	if a.billing.Provider != nil {

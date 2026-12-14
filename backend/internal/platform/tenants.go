@@ -212,6 +212,40 @@ type CreateTenantInput struct {
 	Timezone   string `json:"timezone"`
 	// BusinessType is the industry preset (industry P1 item 1; default retail).
 	BusinessType string `json:"businessType"`
+	// StartMode is trial or pay_first; empty follows the plan's trial days.
+	StartMode string `json:"startMode"`
+}
+
+// checkPayFirst refuses a pay-first shop that could never pay: online
+// payment is off, or shops cannot buy the plan.
+func (s *Service) checkPayFirst(ctx context.Context, in CreateTenantInput) error {
+	if in.StartMode == provisioning.StartTrial {
+		return nil
+	}
+	code := strings.TrimSpace(in.PlanCode)
+	if code == "" {
+		code = "trial"
+	}
+	var noTrial, buyable bool
+	err := s.ro(ctx, func(tx tenancy.PlatformTx) error {
+		return tx.QueryRow(ctx, `SELECT trial_days = 0, is_public AND razorpay_plan_id IS NOT NULL FROM platform.plans
+			WHERE code = $1 AND is_active`, code).Scan(&noTrial, &buyable)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // provisioning reports the unknown plan
+	}
+	if err != nil {
+		return err
+	}
+	switch {
+	case in.StartMode == "" && !noTrial:
+		return nil
+	case s.cfg.Billing == nil || s.cfg.Billing.Provider == nil:
+		return apperr.Invalid("startMode", "Online payment is off, so the shop could not pay. Choose the free trial.")
+	case !buyable:
+		return apperr.Invalid("planCode", "Shops cannot pay for this plan online. Choose a public plan linked to the payment provider.")
+	}
+	return nil
 }
 
 func (s *Service) provisioner() (*provisioning.Orchestrator, error) {
@@ -230,9 +264,13 @@ func (s *Service) CreateTenant(ctx context.Context, a Actor, in CreateTenantInpu
 	if s.slugInHistory(ctx, strings.ToLower(strings.TrimSpace(in.Slug))) {
 		return provisioning.Result{}, apperr.Conflict(apperr.CodeConflict, "Slug is already taken")
 	}
+	if err := s.checkPayFirst(ctx, in); err != nil {
+		return provisioning.Result{}, err
+	}
 	res, perr := p.Provision(ctx, provisioning.Request{
 		Slug: in.Slug, Name: in.Name, OwnerEmail: in.OwnerEmail, OwnerName: in.OwnerName,
 		PlanCode: in.PlanCode, Currency: in.Currency, Locale: in.Locale, Timezone: in.Timezone, BusinessType: in.BusinessType,
+		StartMode: in.StartMode,
 	})
 	if res.TenantID != "" {
 		_ = s.rw(context.WithoutCancel(ctx), func(tx tenancy.PlatformTx) error {
@@ -242,6 +280,9 @@ func (s *Service) CreateTenant(ctx context.Context, a Actor, in CreateTenantInpu
 		})
 	}
 	s.flush()
+	if perr == nil {
+		s.mailQueued(ctx) // the welcome email
+	}
 	return res, perr
 }
 
@@ -259,6 +300,9 @@ func (s *Service) RetryProvisioning(ctx context.Context, a Actor, id string, m M
 		})
 	}
 	s.flush()
+	if perr == nil {
+		s.mailQueued(ctx) // the welcome email
+	}
 	return res, perr
 }
 

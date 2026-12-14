@@ -112,6 +112,7 @@ export default function TenantBilling({ tenant, reload }) {
           <Facts
             items={[
               ['Status', <StatusBadge key="s" status={s.status} />],
+              ['First payment', s.status === 'read_only' && !s.trialEnd && !s.currentPeriodEnd ? 'Waiting: the shop opens when the owner pays' : null],
               ['Plan', s.planCode],
               ['Provider', s.provider],
               ['Provider subscription', s.providerSubscriptionId && <span key="p" className="mono small">{s.providerSubscriptionId}</span>],

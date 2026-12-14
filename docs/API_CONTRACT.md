@@ -262,6 +262,7 @@ All approved (Q-6, 2026-10-15). "FE" = frontend change needed.
 | POST | `/api/notifications/:id/dismiss` | 🔑 | Per-user dismissal |
 | GET | `/api/billing/subscription` | billing:view | Plan, status, usage vs limits, invoices |
 | POST | `/api/billing/checkout` | billing:manage | Creates (or returns the started, unpaid) Razorpay subscription: `{url, keyId, subscriptionId, email}` for the payment popup; `409` when already paid |
+| POST | `/api/billing/update-card` | billing:manage | Empty body. For a renewal that failed and is still being retried (`canUpdateCard` on the subscription): `{keyId, subscriptionId, email, updateCard: true}` for the popup; then call confirm. `409` when nothing can be paid this way |
 | POST | `/api/billing/confirm` | billing:manage | Empty body. The server asks Razorpay about the shop's own subscription and applies a payment: `{state: active, scheduled or waiting}`. Allowed while read-only; 30 a minute per user |
 | POST | `/api/products/import` | products:import (+ plan limit) | CSV import, see §5.1.1 |
 | GET | `/api/products/import/template` | products:import | Sample CSV (header row + one example row) |
@@ -289,7 +290,7 @@ All approved (Q-6, 2026-10-15). "FE" = frontend change needed.
 | POST | `/auth/refresh`, `/auth/logout` | cookie | Short sessions |
 | GET | `/me` | session | |
 | GET | `/tenants` | tenants:view | Filters: status, plan, expiring, q; usage summary |
-| POST | `/tenants` | tenants:create | Provision `{name, slug, ownerEmail, ownerName, planCode, trialDays}` → `202` + provisioning id |
+| POST | `/tenants` | tenants:create | Provision `{name, slug, ownerEmail, ownerName, planCode, startMode}` → `202` + provisioning id |
 | GET | `/tenants/:id` | tenants:view | Status, plan, usage vs limits, last activity, schema version, storage use (no secrets) |
 | PATCH | `/tenants/:id` | tenants:edit | Name, billing email, notes |
 | POST | `/tenants/:id/slug` | tenants:edit + step-up | Rename slug (keeps redirect) |
@@ -297,6 +298,9 @@ All approved (Q-6, 2026-10-15). "FE" = frontend change needed.
 | DELETE | `/tenants/:id` | tenants:delete + step-up | → `pending_deletion` (retention window) |
 | POST | `/tenants/:id/restore` | tenants:delete + step-up | Cancel pending deletion |
 | POST | `/tenants/:id/provisioning/retry` | tenants:create | Resume failed provisioning |
+| POST | `/tenants/:id/owner-invite` | tenants:edit + step-up | One-time set-password link to hand over (`{inviteUrl, expiresAt}`); earlier links stop working. `409` once the owner has a password |
+| GET | `/tenants/:id/owner-login` | tenants:view | `{email, passwordSet, lastLoginAt, mail: {kind: invite\|reset, status, queuedAt, sentAt, nextTryAt, error} \| null}`: the newest sign-in email to the owner |
+| POST | `/tenants/:id/owner-login/resend` | tenants:edit | Emails the owner a fresh link (set password, or reset once one is set), to their own address only; an email still waiting is sent now instead. Once a minute (`429`), audited. Same answer as the GET |
 | POST | `/tenants/:id/impersonate` | tenants:impersonate + step-up | `{reason, mode:'read_only'|'read_write'}` → `{code, url, expiresAt}` |
 | GET | `/impersonations`, DELETE `/impersonations/:id` | tenants:impersonate | List / revoke |
 | GET/POST/PATCH | `/plans[/:id]` | plans:manage | |
@@ -413,6 +417,8 @@ Industry P1 item 9 (migration 00024, A18–A22): returns policy, exchanges, stor
 Industry P1 item 10 (migration 00023): `GET/PUT /api/settings` add `receiptPaper` (`a4` default \| `80mm` \| `58mm`; other values → 400 `fields.receiptPaper`; audited in `settings.update`) (DB23). Sale lines (`GET /api/sales/{id}` `items[]`) add `hsn_code`: the product's HSN code when the sale was made, `null` on older sales (DB24). Receipts (screen, PDF, email) show "HSN …" under the line when present.
 
 Phase 1 modules: `product_attributes`, `barcode_labels`, `stock_counts`. Presets: clothing and footwear → all three; pharmacy → `barcode_labels`, `stock_counts`; retail → none. The onboarding checklist (`GET /api/onboarding`) of a clothing or footwear shop shows "Import your catalogue (<type> template)" instead of "First product" (Q7).
+
+`startMode` on `POST /api/platform/tenants`: `trial` (the plan's trial days, 14 when it has none) or `pay_first` (read-only until the first payment; needs online payment on and a public plan with a provider plan ID, else `400`). Empty follows the plan: 0 trial days means `pay_first`. `GET /api/auth/me` has `tenant.awaitingPayment` (true until a pay-first shop has paid); the staff app then shows only the payment page.
 
 Platform console: `POST /api/platform/tenants` takes `businessType` (default `retail`, validated); tenant views include `businessType`; `GET /api/platform/tenants?businessType=` filters; override keys gain `product_attributes`, `barcode_labels`, `stock_counts` (flag; `false` turns the module off for that shop).
 

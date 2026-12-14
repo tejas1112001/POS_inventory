@@ -27,11 +27,13 @@ export function loadRazorpay() {
 
 // openPayment opens the popup and resolves to 'paid' when the popup says so
 // (the server still checks with Razorpay) or 'closed' when it was closed.
-export function openPayment(Razorpay, { keyId, subscriptionId, email, description }) {
+export function openPayment(Razorpay, { keyId, subscriptionId, email, description, updateCard }) {
   return new Promise((resolve) => {
     const popup = new Razorpay({
       key: keyId,
       subscription_id: subscriptionId,
+      // An overdue renewal: ask for another card and charge it to that one.
+      ...(updateCard ? { subscription_card_change: true } : {}),
       name: 'MintoBill',
       description,
       prefill: { email },

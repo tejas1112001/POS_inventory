@@ -161,6 +161,11 @@ func newEnvWith(t *testing.T, mod func(*platform.Config)) *env {
 		Hasher: security.NewHasher(fast, 4), Envelope: e.svcEnv, Signer: signer, Sessions: e.sessions,
 		Now:            e.clock,
 		ExportsEnabled: true,
+		// The shop side (auth) is tested in test/isolation.
+		OwnerAccess: func(_ context.Context, _ string) (platform.OwnerAccess, error) {
+			return platform.OwnerAccess{Email: "owner@shop.test", Name: "Owner", PasswordSet: true}, nil
+		},
+		SendOwnerReset: func(context.Context, string, platform.Meta) error { return nil },
 		ExportQueued: func(_ context.Context, id uuid.UUID) error {
 			e.mu.Lock()
 			defer e.mu.Unlock()

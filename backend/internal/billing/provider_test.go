@@ -34,8 +34,9 @@ func TestWebhookSignature(t *testing.T) {
 	require.Equal(t, "abcdefghij", ev.TenantID)
 	require.Equal(t, end, *ev.CurrentEnd)
 	require.Equal(t, 2, ev.PaidCount)
+	require.NotEmpty(t, ev.Invoice.PaymentID)
 	require.Equal(t, &Invoice{ID: "inv_1", SubscriptionID: "sub_1", AmountMinor: 49900, AmountPaidMinor: 49900, Currency: "INR",
-		Status: "paid", IssuedAt: tp(t0), PaidAt: tp(t0)}, ev.Invoice)
+		Status: "paid", IssuedAt: tp(t0), PaidAt: tp(t0), PaymentID: ev.Invoice.PaymentID}, ev.Invoice)
 
 	// Tampered body, missing, malformed or wrong signatures, wrong secret.
 	tampered := []byte(strings.Replace(string(body), `"paid_count":2`, `"paid_count":3`, 1))

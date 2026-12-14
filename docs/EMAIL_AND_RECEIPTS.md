@@ -251,7 +251,7 @@ Tenant business name, logo, legal name, tax registration no. (GSTIN) and address
 ### 5.4 Email templates
 - All templates are English only; there is one template per message, no per-language variants.
 - `receipt.html.tmpl` / `receipt.txt.tmpl`: minimal transactional body (business name, total, date, reference, store contact, "Your receipt is attached"). Tenant-editable header/footer text and logo, safely escaped.
-- Platform templates: welcome/set-password, verify email, reset password, trial ending (7/3/1), subscription ending (7/3/1), renewal success, payment failed, grace ending, suspended, reactivated, announcement.
+- Platform templates: welcome/set-password, verify email, reset password, trial ending (7/3/1), subscription ending (7/3/1), payment receipt, payment failed, grace ending, suspended, reactivated, announcement.
 - Template data structs are typed. Template rendering is tested with golden files, including hostile inputs (`<script>`, `{{`, CR/LF, very long names).
 
 ### 5.5 Consent

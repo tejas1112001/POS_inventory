@@ -33,6 +33,9 @@ type Service struct {
 	Inbox             string
 	WebhookQuietAfter time.Duration
 	ReconcileSpacing  time.Duration
+	// MailQueued wakes the mail worker after a payment (optional: its sweep
+	// finds the emails too).
+	MailQueued func(context.Context)
 }
 
 func (s *Service) now() time.Time {
@@ -126,6 +129,7 @@ func (s *Service) HandleWebhook(ctx context.Context, raw []byte, h http.Header) 
 	// 2. Process under the event row's lock: a concurrent duplicate waits
 	// and then sees it processed.
 	var outcome string
+	var paid bool
 	err = s.Sessions.InPlatformTx(ctx, tenancy.TxOptions{Access: tenancy.ReadWrite}, func(tx tenancy.PlatformTx) error {
 		var id int64
 		var processed *time.Time
@@ -139,7 +143,7 @@ func (s *Service) HandleWebhook(ctx context.Context, raw []byte, h http.Header) 
 		}
 		var tenantID string
 		var err error
-		outcome, tenantID, err = s.apply(ctx, tx, ev, now)
+		outcome, tenantID, paid, err = s.apply(ctx, tx, ev, now)
 		if err != nil {
 			return err
 		}
@@ -153,6 +157,9 @@ func (s *Service) HandleWebhook(ctx context.Context, raw []byte, h http.Header) 
 	}
 	s.count(outcome)
 	s.log(ctx, "billing event", ev, outcome, nil)
+	if paid {
+		s.mailQueued(ctx)
+	}
 	return http.StatusOK, outcome
 }
 
@@ -299,37 +306,45 @@ func (s *Service) upsertInvoice(ctx context.Context, tx tenancy.PlatformTx, r su
 	return err
 }
 
-// apply runs Apply on the locked subscription and writes the results.
-func (s *Service) apply(ctx context.Context, tx tenancy.PlatformTx, ev Event, now time.Time) (string, string, error) {
+// apply runs Apply on the locked subscription and writes the results. paid
+// reports that the event brought a payment we did not know.
+func (s *Service) apply(ctx context.Context, tx tenancy.PlatformTx, ev Event, now time.Time) (outcome, tenantID string, paid bool, err error) {
 	if s.MaxAge > 0 && now.Sub(ev.CreatedAt) > s.MaxAge {
-		return OutcomeStale, "", nil
+		return OutcomeStale, "", false, nil
 	}
 	if !ev.Type.Known() {
-		return OutcomeIgnored, "", nil
+		return OutcomeIgnored, "", false, nil
 	}
 	r, ok, err := lockSub(ctx, tx, ev)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 	if !ok {
-		return OutcomeUnknownSub, "", nil
+		return OutcomeUnknownSub, "", false, nil
 	}
 	res := Apply(r.Sub, ev, now, s.Cfg)
 	if res.Outcome != OutcomeApplied {
-		return res.Outcome, r.tenantID, nil
+		return res.Outcome, r.tenantID, false, nil
 	}
 	if res.Invoice != nil && res.Invoice.ID != "" {
+		if paid, err = s.newlyPaid(ctx, tx, res.Invoice); err != nil {
+			return "", "", false, err
+		}
 		if err := s.upsertInvoice(ctx, tx, r, res.Invoice); err != nil {
-			return "", "", err
+			return "", "", false, err
 		}
 	}
-	if !ev.Type.IsSubscriptionEvent() {
-		return res.Outcome, r.tenantID, nil
+	if ev.Type.IsSubscriptionEvent() {
+		if err := s.save(ctx, tx, r, res, ev); err != nil {
+			return "", "", false, err
+		}
 	}
-	if err := s.save(ctx, tx, r, res, ev); err != nil {
-		return "", "", err
+	if paid {
+		if err := s.receipt(ctx, tx, r.tenantID, *res.Invoice); err != nil {
+			return "", "", false, err
+		}
 	}
-	return res.Outcome, r.tenantID, nil
+	return res.Outcome, r.tenantID, paid, nil
 }
 
 // save writes what Apply decided for a subscription event: the
@@ -351,6 +366,9 @@ func (s *Service) save(ctx context.Context, tx tenancy.PlatformTx, r subRow, res
 	}
 	for _, n := range res.Notices {
 		if _, err := Notify(ctx, tx, r.tenantID, n, noticeData(res.Sub, ev)); err != nil {
+			return err
+		}
+		if err := s.tellInbox(ctx, tx, r.tenantID, n, res.Sub); err != nil {
 			return err
 		}
 	}

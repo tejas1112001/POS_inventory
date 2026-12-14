@@ -80,10 +80,14 @@ func (r *Registry) BySlug(ctx context.Context, slug string) (Tenant, error) {
 	return r.lookup(ctx, "slug:"+slug, bySlug, slug)
 }
 
+// awaitingPayment: never had a trial nor a paid period (pay-first shops).
+const awaitingPayment = `(status = 'read_only' AND EXISTS (SELECT 1 FROM platform.subscriptions s
+		WHERE s.tenant_id = tenants.id AND s.status = 'read_only' AND s.trial_end IS NULL AND s.current_period_start IS NULL))`
+
 const (
-	qTenantBySlug = `SELECT id, slug::text, name, status, schema_name, db_role, db_cluster, coalesce(plan_id, 0)
+	qTenantBySlug = `SELECT id, slug::text, name, status, schema_name, db_role, db_cluster, coalesce(plan_id, 0), ` + awaitingPayment + `
 		FROM platform.tenants WHERE slug = $1`
-	qTenantByID = `SELECT id, slug::text, name, status, schema_name, db_role, db_cluster, coalesce(plan_id, 0)
+	qTenantByID = `SELECT id, slug::text, name, status, schema_name, db_role, db_cluster, coalesce(plan_id, 0), ` + awaitingPayment + `
 		FROM platform.tenants WHERE id = $1`
 )
 
@@ -169,7 +173,7 @@ func (r *Registry) load(ctx context.Context, kind lookupKind, arg string) (regEn
 		} else {
 			row = tx.QueryRow(ctx, qTenantBySlug, arg)
 		}
-		return row.Scan(&t.ID, &t.Slug, &t.Name, &status, &schema, &role, &t.DBCluster, &t.PlanID)
+		return row.Scan(&t.ID, &t.Slug, &t.Name, &status, &schema, &role, &t.DBCluster, &t.PlanID, &t.AwaitingPayment)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return regEntry{}, nil

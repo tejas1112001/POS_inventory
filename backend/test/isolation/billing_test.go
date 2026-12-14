@@ -184,7 +184,7 @@ func TestWebhookLifecycle(t *testing.T) {
 		Scan(&amount, &invStatus))
 	require.Equal(t, int64(49900), amount)
 	require.Equal(t, "paid", invStatus)
-	require.Empty(t, notices(t, l), "no renewal notice on the first charge")
+	require.Equal(t, map[string]int{"payment_receipt": 1}, notices(t, l), "one receipt for the first payment")
 
 	// A failed charge starts one grace period and one notice.
 	ev("evt_life_pend", billing.EvPending, at(-7*time.Minute), nil)
@@ -197,7 +197,7 @@ func TestWebhookLifecycle(t *testing.T) {
 	require.Equal(t, s.GraceEnd.UTC(), subOf(t, l).GraceEnd.UTC(), "grace is set once per incident")
 	ev("evt_life_halt1", billing.EvHalted, at(-5*time.Minute), nil)
 	require.Equal(t, "grace", subOf(t, l).Status, "halted within grace")
-	require.Equal(t, map[string]int{"payment_failed": 1}, notices(t, l))
+	require.Equal(t, map[string]int{"payment_receipt": 1, "payment_failed": 1}, notices(t, l))
 
 	// Grace over: halted suspends (a billing suspension).
 	_, err := admin(t).Exec(ctx, `UPDATE platform.subscriptions SET grace_end = now() - interval '1 minute' WHERE tenant_id = $1`, tenants[l].ID)
@@ -220,7 +220,7 @@ func TestWebhookLifecycle(t *testing.T) {
 	require.Nil(t, s.GraceEnd)
 	n := notices(t, l)
 	require.Equal(t, 1, n["reactivated"])
-	require.Equal(t, 1, n["renewal_success"])
+	require.Equal(t, 2, n["payment_receipt"], "one per paid invoice")
 
 	// Cancelled, then completed: read-only for the tenant.
 	ev("evt_life_cxl", billing.EvCancelled, at(-2*time.Minute), nil)
@@ -358,7 +358,9 @@ func TestLifecycleJob(t *testing.T) {
 	trial := billingTenant(t, "bill-job-trial")
 	setSub(t, trial, `trial_end = now() - interval '1 minute'`)
 	waiting := billingTenant(t, "bill-job-wait")
-	setSub(t, waiting, `trial_end = now() - interval '1 hour', provider_subscription_id = 'sub_job_wait'`)
+	setSub(t, waiting, `trial_end = now() - interval '1 hour', provider_subscription_id = 'sub_job_wait', provider_status = 'authenticated'`)
+	opened := billingTenant(t, "bill-job-opened")
+	setSub(t, opened, `trial_end = now() - interval '1 minute', provider_subscription_id = 'sub_job_opened', provider_status = 'created'`)
 	overdue := billingTenant(t, "bill-job-grace")
 	setSub(t, overdue, `status = 'grace', grace_end = now() - interval '1 minute'`)
 	setTenant(t, overdue, `status = 'grace'`)
@@ -380,7 +382,8 @@ func TestLifecycleJob(t *testing.T) {
 
 	s := subOf(t, trial)
 	require.Equal(t, []string{"read_only", "read_only"}, []string{s.Status, s.Tenant}, "unpaid trial: read-only")
-	require.Equal(t, "trialing", subOf(t, waiting).Status, "a provider-backed trial waits for its first charge")
+	require.Equal(t, "trialing", subOf(t, waiting).Status, "a trial with payment set up waits for its first charge")
+	require.Equal(t, "read_only", subOf(t, opened).Status, "an opened payment window gives no extra time")
 	s = subOf(t, overdue)
 	require.Equal(t, []string{"suspended", "suspended", "billing"}, []string{s.Status, s.Tenant, s.Source})
 	require.Equal(t, 1, notices(t, overdue)["suspended"])
@@ -652,6 +655,75 @@ func TestConfirmAsksTheProvider(t *testing.T) {
 	require.Equal(t, 403, do(t, rq{method: "POST", host: host, path: "/api/billing/confirm", token: btok}).Code)
 }
 
+// A pay-first shop: the owner can sign in and pay, nothing else works
+// until the provider confirms the first payment.
+func TestPayFirstShopOpensWithTheFirstPayment(t *testing.T) {
+	ctx := context.Background()
+	buyable(t)
+	l := billingTenant(t, "bill-first")
+	_, err := admin(t).Exec(ctx, `UPDATE platform.subscriptions SET status = 'read_only', trial_end = NULL WHERE tenant_id = $1`, tenants[l].ID)
+	require.NoError(t, err)
+	_, err = admin(t).Exec(ctx, `UPDATE platform.tenants SET status = 'read_only', restricted_at = now() WHERE id = $1`, tenants[l].ID)
+	require.NoError(t, err)
+	host := tenants[l].Host
+	tok, _ := ownerLogin(t, l)
+	fake := theApp.Billing().Provider.(*billing.Fake)
+	post := func(path string, body any) resp {
+		return do(t, rq{method: "POST", host: host, path: path, token: tok, body: body})
+	}
+	waits := func() any {
+		return get(t, host, "/api/auth/me", tok).Body["tenant"].(map[string]any)["awaitingPayment"]
+	}
+	require.Eventually(t, func() bool { return waits() == true }, 10*time.Second, 50*time.Millisecond)
+	require.Equal(t, 403, post("/api/categories", map[string]any{"name": "Shirts"}).Code)
+
+	// An owner who forgot the password can still get in to pay.
+	require.Equal(t, 202, post("/api/auth/password/forgot", map[string]any{"email": tenants[l].OwnerEmail}).Code)
+	waitMailSubject(t, tenants[l].OwnerEmail, "password")
+
+	// Opening the payment window opens nothing.
+	c := post("/api/billing/checkout", map[string]any{"planCode": "pro_test"})
+	require.Equal(t, 200, c.Code, c.Raw)
+	require.Equal(t, "waiting", post("/api/billing/confirm", nil).Body["state"])
+	require.Equal(t, true, waits())
+
+	start := time.Now().UTC().Truncate(time.Second)
+	end := time.Date(2027, 1, 13, 18, 30, 0, 0, time.UTC) // midnight in India
+	subID := c.Body["subscriptionId"].(string)
+	fake.SetStatus(subID, "active", &start, &end, 1)
+	fake.AddInvoice(subID, billing.Invoice{ID: "inv_first_1", SubscriptionID: subID, AmountMinor: 49900, AmountPaidMinor: 49900,
+		Currency: "INR", Status: "paid", PaidAt: &start, PaymentID: "pay_first_1", PeriodStart: &start, PeriodEnd: &end})
+	require.Equal(t, "active", post("/api/billing/confirm", nil).Body["state"])
+	require.Equal(t, "active", subOf(t, l).Tenant)
+
+	// One receipt to the shop and one line to the platform inbox, also when
+	// the webhook tells about the same payment later.
+	require.Equal(t, 200, send(t, billing.FakeEvent{ID: "evt_first_1", Type: billing.EvCharged, SubscriptionID: subID, Status: "active",
+		CurrentStart: &start, CurrentEnd: &end, PaidCount: 1, InvoiceID: "inv_first_1", AmountMinor: 49900}))
+	require.Equal(t, map[string]int{"payment_receipt": 1}, notices(t, l), "a receipt, no welcome back")
+	m := waitMailSubject(t, tenants[l].OwnerEmail, "Payment received")
+	for _, want := range []string{"Plan: Pro (Monthly)", "Amount paid: ₹499", "Valid until: 14 Jan 2027", "Payment ID: pay_first_1", "Invoice ID: inv_first_1"} {
+		require.Contains(t, m.Text, want)
+	}
+	var inbox, body string
+	require.NoError(t, admin(t).QueryRow(ctx, `SELECT to_addr::text, template_data::text FROM platform.email_outbox
+		WHERE idempotency_key = 'billing-paid:fake:inv_first_1'`).Scan(&inbox, &body))
+	require.Equal(t, theApp.Billing().Inbox, inbox)
+	require.Contains(t, body, "Payment received: ₹499 from Billing bill-first")
+	require.Contains(t, body, "Valid until: 14 Jan 2027")
+	require.Eventually(t, func() bool { return waits() == false }, 10*time.Second, 50*time.Millisecond)
+
+	// Read-only later on (a lapsed shop) is not a first payment.
+	_, err = admin(t).Exec(ctx, `UPDATE platform.subscriptions SET status = 'read_only' WHERE tenant_id = $1`, tenants[l].ID)
+	require.NoError(t, err)
+	_, err = admin(t).Exec(ctx, `UPDATE platform.tenants SET status = 'read_only' WHERE id = $1`, tenants[l].ID)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		me := get(t, host, "/api/auth/me", tok).Body["tenant"].(map[string]any)
+		return me["status"] == "read_only" && me["awaitingPayment"] == false
+	}, 10*time.Second, 50*time.Millisecond)
+}
+
 // A read-only shop that paid without the webhook: opening a new checkout
 // finds the payment instead of charging again.
 func TestCheckoutFindsALostPayment(t *testing.T) {
@@ -693,4 +765,177 @@ func TestCheckoutReplacesAnOutdatedOne(t *testing.T) {
 	cancelled, atEnd := theApp.Billing().Provider.(*billing.Fake).Cancelled(first)
 	require.True(t, cancelled)
 	require.False(t, atEnd)
+}
+
+// A shop that pays every month hears about the next payment: a banner for
+// those who handle the bill from 7 days before it, one email 3 days before.
+func TestRenewalIsAnnounced(t *testing.T) {
+	ctx := context.Background()
+	buyable(t)
+	l := billingTenant(t, "bill-soon")
+	linkSub(t, l, "sub_soon_1")
+	setTenant(t, l, `status = 'active'`)
+	setSub(t, l, `status = 'active', trial_end = NULL, provider_status = 'active', current_period_start = now() - interval '25 days',
+		current_period_end = now() + interval '5 days', plan_id = (SELECT id FROM platform.plans WHERE code = 'pro_test')`)
+	host := tenants[l].Host
+	tok, _ := ownerLogin(t, l)
+	banners := func(tok string) []map[string]any { return list(t, get(t, host, "/api/notifications/banners", tok)) }
+
+	b := banners(tok)
+	require.Len(t, b, 1)
+	end := subOf(t, l).PeriodEnd
+	require.Equal(t, "Your Pro plan renews on "+billing.Day(*end)+". ₹499 will be taken automatically.", b[0]["message"])
+	require.Equal(t, true, b[0]["dismissible"])
+	createUser(t, l, tok, "cashier@bill-soon.test", "biller", "cashier-bill-soon-1")
+	btok, _ := login(t, l, "cashier@bill-soon.test", "cashier-bill-soon-1")
+	require.Empty(t, banners(btok), "the price is not for staff")
+
+	_, err := theApp.Billing().RunReminders(ctx)
+	require.NoError(t, err)
+	require.Empty(t, notices(t, l), "5 days before: no email yet")
+	setSub(t, l, `current_period_end = now() + interval '2 days'`)
+	for range 2 {
+		_, err = theApp.Billing().RunReminders(ctx)
+		require.NoError(t, err)
+	}
+	require.Equal(t, map[string]int{"renewal_upcoming": 1}, notices(t, l))
+	m := waitMailSubject(t, tenants[l].OwnerEmail, "Your Pro plan renews on "+billing.Day(*subOf(t, l).PeriodEnd))
+	require.Contains(t, m.Text, "₹499 will be taken automatically")
+
+	// Cancelled for the period end: it ends instead.
+	setSub(t, l, `cancel_at_period_end = true`)
+	require.Contains(t, banners(tok)[0]["message"], "Your subscription ends on")
+}
+
+// A renewal that fails while no webhook arrives: the hourly check finds it,
+// the shop and the platform inbox are told, the owner can pay from the
+// Billing page, and a shop that does not pay is suspended.
+func TestFailedRenewalWithoutWebhook(t *testing.T) {
+	ctx := context.Background()
+	buyable(t)
+	svc := theApp.Billing()
+	fake := svc.Provider.(*billing.Fake)
+	fake.PopupKey = "key_test_popup"
+	defer func() { fake.PopupKey = "" }()
+	l := billingTenant(t, "bill-fail")
+	tok, _ := ownerLogin(t, l)
+	host := tenants[l].Host
+	post := func(path string, body any) resp {
+		return do(t, rq{method: "POST", host: host, path: path, token: tok, body: body})
+	}
+	view := func() map[string]any { return get(t, host, "/api/billing/subscription", tok).Body }
+	reconcile := func() {
+		t.Helper()
+		_, err := svc.RunReconcile(ctx)
+		require.NoError(t, err)
+	}
+	inbox := func(like string) (n int) {
+		require.NoError(t, admin(t).QueryRow(ctx, `SELECT count(*) FROM platform.email_outbox WHERE template = 'ops_alert'
+			AND template_data->>'heading' = $1`, like).Scan(&n))
+		return n
+	}
+
+	// A shop whose paid month is over.
+	start := time.Now().UTC().Truncate(time.Second).Add(-30 * 24 * time.Hour)
+	end, next := start.Add(30*24*time.Hour-time.Hour), start.Add(60*24*time.Hour)
+	sub, err := fake.CreateSubscription(ctx, billing.CreateSubscriptionReq{TenantID: tenants[l].ID, PlanID: "plan_fake_pro"})
+	require.NoError(t, err)
+	linkSub(t, l, sub.ID)
+	setTenant(t, l, `status = 'active'`)
+	_, err = admin(t).Exec(ctx, `UPDATE platform.subscriptions SET status = 'active', trial_end = NULL, provider_status = 'active', current_period_start = $2,
+		current_period_end = $3, plan_id = (SELECT id FROM platform.plans WHERE code = 'pro_test') WHERE tenant_id = $1`, tenants[l].ID, start, end)
+	require.NoError(t, err)
+
+	// The renewal fails and Razorpay retries it.
+	fake.SetStatus(sub.ID, "pending", &end, &next, 1)
+	reconcile()
+	reconcile()
+	s := subOf(t, l)
+	require.Equal(t, []string{"past_due", "past_due"}, []string{s.Status, s.Tenant})
+	require.Equal(t, end, s.PeriodEnd.UTC(), "the next month is not paid")
+	require.WithinDuration(t, time.Now().Add(7*24*time.Hour), *s.GraceEnd, time.Minute)
+	require.Equal(t, map[string]int{"payment_failed": 1}, notices(t, l))
+	require.Equal(t, 1, inbox("Payment failed: Billing bill-fail"))
+	require.Contains(t, waitMailSubject(t, tenants[l].OwnerEmail, "Payment failed").Text, "/login", "pay in the shop")
+	require.Equal(t, 201, post("/api/categories", map[string]any{"name": "Still open"}).Code, "works during the grace period")
+
+	// The owner pays with another card; a second subscription is refused.
+	v := view()
+	require.Equal(t, true, v["canUpdateCard"])
+	require.Equal(t, false, v["canSubscribe"])
+	require.Equal(t, 409, post("/api/billing/checkout", map[string]any{"planCode": "pro_test"}).Code)
+	c := post("/api/billing/update-card", map[string]any{})
+	require.Equal(t, 200, c.Code, c.Raw)
+	require.Equal(t, sub.ID, c.Body["subscriptionId"])
+	require.Equal(t, true, c.Body["updateCard"])
+	require.Equal(t, "waiting", post("/api/billing/confirm", nil).Body["state"])
+	now := time.Now().UTC().Truncate(time.Second)
+	fake.SetStatus(sub.ID, "active", &end, &next, 2)
+	fake.AddInvoice(sub.ID, billing.Invoice{ID: "inv_fail_2", SubscriptionID: sub.ID, AmountMinor: 49900, AmountPaidMinor: 49900, Currency: "INR", Status: "paid", PaidAt: &now})
+	require.Equal(t, "active", post("/api/billing/confirm", nil).Body["state"])
+	s = subOf(t, l)
+	require.Equal(t, []string{"active", "active"}, []string{s.Status, s.Tenant})
+	require.Nil(t, s.GraceEnd)
+	require.Equal(t, next, s.PeriodEnd.UTC())
+	require.Equal(t, 1, notices(t, l)["payment_receipt"])
+	require.Equal(t, 409, post("/api/billing/update-card", map[string]any{}).Code, "nothing is overdue")
+
+	// The next one fails for good: the owner starts the plan again and the
+	// dead subscription is cancelled.
+	fake.SetStatus(sub.ID, "halted", &end, &next, 2)
+	reconcile()
+	require.Equal(t, "grace", subOf(t, l).Status)
+	v = view()
+	require.Equal(t, false, v["canUpdateCard"])
+	require.Equal(t, true, v["canSubscribe"])
+	c = post("/api/billing/checkout", map[string]any{"planCode": "pro_test"})
+	require.Equal(t, 200, c.Code, c.Raw)
+	require.NotEqual(t, sub.ID, c.Body["subscriptionId"])
+	cancelled, atEnd := fake.Cancelled(sub.ID)
+	require.True(t, cancelled && !atEnd, "the old one can never be charged again")
+	require.Equal(t, "grace", subOf(t, l).Status, "opening the popup changes nothing")
+
+	// Not paid in time: suspended, and the inbox is told.
+	setSub(t, l, `grace_end = now() - interval '1 minute'`)
+	_, err = svc.RunLifecycle(ctx)
+	require.NoError(t, err)
+	s = subOf(t, l)
+	require.Equal(t, []string{"suspended", "suspended", "billing"}, []string{s.Status, s.Tenant, s.Source})
+	require.Equal(t, 1, inbox("Shop suspended: Billing bill-fail"))
+
+	// The payment arrives after all: open again.
+	newSub := c.Body["subscriptionId"].(string)
+	later := now.Add(30 * 24 * time.Hour)
+	fake.SetStatus(newSub, "active", &now, &later, 1)
+	reconcile()
+	s = subOf(t, l)
+	require.Equal(t, []string{"active", "active"}, []string{s.Status, s.Tenant})
+	require.Equal(t, later, s.PeriodEnd.UTC())
+
+	// Razorpay can keep saying active after a failed charge, with the dates
+	// moved on: only a paid invoice gives the shop time.
+	unpaid := later.Add(30 * 24 * time.Hour)
+	issued := now.Add(-2 * time.Hour)
+	fake.AddInvoice(newSub, billing.Invoice{ID: "inv_fail_3", SubscriptionID: newSub, AmountMinor: 49900, AmountPaidMinor: 49900, Currency: "INR",
+		Status: "paid", IssuedAt: &now, PaidAt: &now, PeriodStart: &now, PeriodEnd: &later})
+	openInv := billing.Invoice{ID: "inv_fail_4", SubscriptionID: newSub, AmountMinor: 49900, Currency: "INR", Status: "issued", IssuedAt: &issued, PeriodStart: &later, PeriodEnd: &unpaid}
+	fake.AddInvoice(newSub, openInv)
+	fake.SetStatus(newSub, "active", &later, &unpaid, 1)
+	reconcile()
+	s = subOf(t, l)
+	require.Equal(t, "active", s.Status, "the charge may still be on its way")
+	require.Equal(t, later, s.PeriodEnd.UTC())
+	svc.Now = func() time.Time { return time.Now().Add(24 * time.Hour) }
+	defer func() { svc.Now = nil }()
+	reconcile()
+	reconcile()
+	s = subOf(t, l)
+	require.Equal(t, "grace", s.Status)
+	require.Equal(t, later, s.PeriodEnd.UTC())
+	require.Equal(t, "waiting", post("/api/billing/confirm", nil).Body["state"], "an unpaid month does not reopen it")
+	c = post("/api/billing/checkout", map[string]any{"planCode": "pro_test"})
+	require.Equal(t, 200, c.Code, c.Raw)
+	require.NotEqual(t, newSub, c.Body["subscriptionId"])
+	cancelled, _ = fake.Cancelled(newSub)
+	require.True(t, cancelled, "never charged next to the new one")
 }

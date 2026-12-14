@@ -85,7 +85,7 @@ func TestConsolePlanChange(t *testing.T) {
 	pv = call("GET", "/tenants/"+id+"/subscription/preview?planCode=pc_basic", nil)
 	require.Equal(t, true, pv.Body["allowed"], pv.Raw)
 	require.Equal(t, "period_end", pv.Body["when"])
-	require.Contains(t, pv.Body["effect"], end.Format("2 Jan 2006"))
+	require.Contains(t, pv.Body["effect"], end.In(billing.IST).Format("2 Jan 2006"))
 	down := call("POST", "/tenants/"+id+"/subscription", map[string]any{"planCode": "pc_basic", "reason": "Customer wants to save"})
 	require.Equal(t, 200, down.Code, down.Raw)
 	require.Equal(t, "pc_pro", down.Body["planCode"], "stays until the period end")
