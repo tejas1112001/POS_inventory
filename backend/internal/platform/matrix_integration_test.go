@@ -61,6 +61,10 @@ var consoleMatrix = map[string]consoleSpec{
 	"POST /tenants/{id}/business-type":      {roles: roles(sa), stepUp: true}, // industry P1: tenants:edit + step-up
 	"POST /tenants/{id}/provisioning/retry": {roles: roles(sa)},
 	"POST /tenants/{id}/owner-invite":       {roles: roles(sa), stepUp: true},
+	// The owner's sign-in state and sending the email again: it goes only to
+	// the owner's own address and shows no link, so no step-up.
+	"GET /tenants/{id}/owner-login":         {roles: roles(sa, ba, sup)},
+	"POST /tenants/{id}/owner-login/resend": {roles: roles(sa)},
 	// UI S9: overview, contacts and notes. Reading: tenants:view (all three
 	// roles); changing: tenants:edit (super_admin). No step-up: they touch
 	// no tenant data and change no access.

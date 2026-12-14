@@ -109,6 +109,8 @@ No card/UPI/bank details are ever stored. Razorpay's hosted checkout collects th
 ```
 \* Trial expiry without payment goes to `read_only` (data visible, writes blocked) instead of a hard lock, so owners can still subscribe. Configurable.
 
+Pay first (Dec 2026): a shop created with `startMode: pay_first` starts `read_only` with no `trial_end`, and opens with its first payment. Its deletion clock starts at creation. The 24-hour wait after a trial applies only when a payment method is set up at the provider, not when the payment window was only opened.
+
 **One access rule** (TENANCY §5 step 5 enforces exactly this table):
 
 | Tenant status | Login/refresh | Reads | Writes (POS, sales…) | Billing routes (`GET /api/billing/subscription`, `POST /api/billing/checkout`) |
@@ -130,7 +132,7 @@ Event → transition mapping (applied only if `event.created_at >= subscriptions
 |---|---|
 | `subscription.authenticated` | record provider ids; stays `trialing` (or → `active` if no trial) |
 | `subscription.activated` | → `active`; set period |
-| `subscription.charged` | → `active`; extend `current_period_end`; clear grace; upsert invoice; "renewal success" notice (not on the first charge) |
+| `subscription.charged` | → `active`; extend `current_period_end`; clear grace; upsert invoice; payment receipt (once per invoice) |
 | `subscription.pending` | → `past_due`; `grace_end = now + GRACE_DAYS` (only set once per incident) → "payment failed" notice |
 | `subscription.halted` | → `suspended` if `now ≥ grace_end`, else stay `grace` (job suspends at `grace_end`). How a halted subscription comes back is unverified (§10) |
 | `subscription.cancelled` | → `cancelled`; `read_only` at period end (job) |
@@ -156,13 +158,14 @@ Served only on the admin host (Razorpay is configured with `https://admin.<BASE_
 6. Apply in one platform transaction: lock subscription `FOR UPDATE`, `billing.Apply`, update `tenants.status`, write `platform_audit_log` (actor `system:razorpay`), enqueue notifications (outbox in the same tx), `NOTIFY tenant_changed`.
 7. Respond `200` quickly. Heavy work (emails) is async. On internal error → `500` so Razorpay retries; the event row stays with `processed_at IS NULL` and the retry is picked up idempotently.
 
-**Pull** (`internal/billing/pull.go`, 2026-12-13): the server fetches the subscription and its invoices and applies them as a synthetic event through the same `Apply`. It runs after the payment popup (`POST /api/billing/confirm`), before every checkout (so nobody pays twice) and in the hourly **reconcile job**. Only good news is applied: a paid active subscription, or a payment method set up in a trial. Halted, cancelled or paused waits for its webhook, and the reconcile reports it in the Super Admin billing view. A row changed by a webhook or an operator during the fetch is left alone.
+**Pull** (`internal/billing/pull.go`, 2026-12-13): the server fetches the subscription and its invoices and applies them as a synthetic event through the same `Apply`. It runs after the payment popup (`POST /api/billing/confirm`), before every checkout (so nobody pays twice) and in the hourly **reconcile job**. It applies payments and, since 2026-12-14, bad news too: `pending` (a renewal failed; Razorpay retries once a day for 3 days), `halted` (it gave up), `cancelled`, `completed`, `paused`. So the grace period starts within an hour of a failed renewal without any webhook. **What is paid comes from the paid invoices, not from the subscription's dates:** in test mode (2026-12-14) Razorpay kept a subscription `active` after a failed charge and moved `current_end` on to months nobody had paid. So the period ends with the newest paid invoice (`settle`); an invoice after it that stays open for 24 hours counts as `halted` even when Razorpay says active. Other differences are only reported in the Super Admin billing view. A row changed by a webhook or an operator during the fetch is left alone.
 
 ## 5. Checkout flow (tenant owner)
 1. Owner (`billing:manage`) clicks Subscribe/Change plan → `POST /api/billing/checkout {planCode}`.
 2. Server first pulls the shop's earlier subscription: paid → `409` and the shop is active; unpaid and still fitting (same plan and first-charge date) → used again; unpaid and outdated → replaced and cancelled at Razorpay. Otherwise it creates the customer if missing and a subscription for `plans.razorpay_plan_id` (`notes: {tenant_id}`). It returns `{url, keyId, subscriptionId, email}` (the key ID is public).
 3. The browser opens Razorpay's popup (checkout.js) with them, then calls `POST /api/billing/confirm`, which sends nothing and answers `active`, `scheduled` (first charge at trial end) or `waiting` from Razorpay's own data. **The browser's word never changes a status.** Without a `keyId` (fake provider) it goes to `url`. Razorpay's hosted `short_url` page showed "Hosted page is not available" on the test account.
    The popup's script, frames and calls are allowed by the security policy of the `/billing` document only (`cspBilling`), with `Cross-Origin-Opener-Policy: same-origin-allow-popups` for the bank's window. A user who came to Billing from a menu link gets one page reload when they click Subscribe.
+   **Overdue** (`past_due`, `grace`): while Razorpay retries (`pending`), `POST /api/billing/update-card` returns the same subscription and the popup opens with `subscription_card_change`, which charges the overdue invoice to the new card. Once `halted` (or counted as such), the shop starts the plan again (checkout) and the old subscription is cancelled; the new period starts on the day of payment. With the popup on, overdue emails link to the shop, not to the hosted page. The platform inbox is told about every failed payment and suspension; a suspended owner gets in again with "Apply grace" in the console.
 4. For suspended tenants (no login, Q-11), the "payment failed / suspended" emails contain a Razorpay-hosted payment link (no app session needed). Which link that is (the existing subscription's link, the pending invoice's `short_url`, or a new subscription's `short_url`) depends on the test-mode result in §10.
 
 ## 6. Notifications (scheduled job, deduplicated)
@@ -173,15 +176,18 @@ Daily job at `BILLING_NOTIFY_HOUR` (default 03:30 UTC = 09:00 IST). Each notice 
 |---|---|---|---|
 | `trial_ending_7/3/1` | `trial_end - now` crosses 7/3/1 days | `trial_end::date` | email (owner + billing email) + banner |
 | `subscription_ending_7/3/1` | `cancel_at_period_end` and `current_period_end` crosses 7/3/1 | `current_period_end::date` | email + banner |
-| `renewal_success` | `subscription.charged` (not first) | invoice id | email |
+| `renewal_upcoming` | an automatic payment is 3 days away (the renewal, or the first payment after a trial with the payment set up; not when cancelled) | the payment date | email with plan, date and amount; banner from 7 days before, only for users with `billing:manage` |
+| `payment_receipt` | an invoice is stored as paid for the first time (first payment, renewal, plan change; by webhook or by asking the provider) | invoice id | email: plan, amount, paid on, valid until, next payment, payment and invoice IDs. Not a GST invoice. `CONTACT_EMAIL` gets a short copy |
 | `payment_failed` | `subscription.pending` | grace incident start date | email + banner |
 | `grace_ending` | 1 day before `grace_end` | `grace_end::date` | email + banner |
 | `suspended` | → suspended | suspension timestamp | email |
-| `reactivated` | suspended/read_only → active | reactivation timestamp | email + banner |
+| `reactivated` | suspended/read_only → active (not the first payment of a pay-first shop) | reactivation timestamp | email + banner |
 
 - Sent via **platform SMTP** to the owner (and billing contact).
 - In-app banner: `GET /api/notifications/banners` merges the billing banner (derived from status) and platform announcements; per-user dismissal (except for critical billing banners).
 - Super Admin: "Expiring soon" (trials/periods ending ≤ 7 d) and "Past due" lists, plus a manual reminder action (rate-limited 1/day/tenant, audited).
+
+Dates in billing emails and banners are Indian dates: Razorpay's periods end at midnight there.
 
 ## 7. Super Admin billing capabilities
 Assign/change plan (provider `ChangePlan`, or local-only for comped plans), extend trial (`trial_end += n`, audited, reason required), apply grace (`grace_end = …`), cancel (step-up), view invoices + Razorpay status, run reconcile. Every action → platform audit log with before/after.

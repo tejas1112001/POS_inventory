@@ -3,8 +3,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useSession } from '../session';
-import { useStepUp } from '../stepup';
 import ActionDialog from '../components/ActionDialog';
+import OwnerLogin from '../components/OwnerLogin';
 import { Activity, CalendarDays, HardDrive, Layers } from 'lucide-react';
 import { Button, Facts, Modal, Notice, StatCard, StatusBadge, Tabs } from '../components/ui';
 import { bytes, formatDate, formatDateTime } from '../lib/format';
@@ -67,9 +67,7 @@ export default function TenantDetail({ extraTabs = [] }) {
 
 function Overview({ tenant: t, reload }) {
   const { can } = useSession();
-  const withStepUp = useStepUp();
   const [dialog, setDialog] = useState(null);
-  const [invite, setInvite] = useState(null);
   const [notice, setNotice] = useState(null);
   const [types, setTypes] = useState([]);
   const path = `/tenants/${encodeURIComponent(t.id)}`;
@@ -174,14 +172,6 @@ function Overview({ tenant: t, reload }) {
     }
   };
 
-  const ownerInvite = async () => {
-    try {
-      setInvite(await withStepUp(() => api.post(`${path}/owner-invite`)));
-    } catch (err) {
-      if (err.code !== 'CANCELLED') setNotice({ kind: 'error', text: err.message });
-    }
-  };
-
   const live = LIVE.includes(t.status);
   const actions = [
     can('tenants:edit') && ['edit', 'Edit details'],
@@ -227,6 +217,7 @@ function Overview({ tenant: t, reload }) {
           )}
         </div>
         <div className="stack">
+          {live && <OwnerLogin tenantId={t.id} />}
           {t.subscription && (
             <div className="card stack">
               <h2>Subscription</h2>
@@ -267,25 +258,12 @@ function Overview({ tenant: t, reload }) {
                   {label}
                 </Button>
               ))}
-              {can('tenants:edit') && live && <Button onClick={ownerInvite}>Owner sign-in link</Button>}
             </div>
             {actions.length === 0 && !can('tenants:edit') && <p className="muted">Your role has no actions on tenants.</p>}
           </div>
         </div>
       </div>
       {dialog && <ActionDialog {...dialogs[dialog]} onClose={() => setDialog(null)} />}
-      {invite && (
-        <Modal title="Owner sign-in link" onClose={() => setInvite(null)}>
-          <p>Send this link to the owner privately. It works once and expires {formatDateTime(invite.expiresAt)}. It replaces earlier links.</p>
-          <p className="mono small select-all">{invite.inviteUrl}</p>
-          <div className="row right">
-            <Button onClick={() => navigator.clipboard?.writeText(invite.inviteUrl)}>Copy</Button>
-            <Button variant="primary" onClick={() => setInvite(null)}>
-              Done
-            </Button>
-          </div>
-        </Modal>
-      )}
     </div>
   );
 }

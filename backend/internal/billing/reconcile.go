@@ -15,10 +15,10 @@ import (
 
 // Reconcile (S10 item 3, docs/S10_DESIGN.md §3): every hour each live
 // subscription is fetched from the provider and compared with ours:
-// provider status, plan and period end. A paid subscription we missed is
-// applied (pull.go), so the shop becomes active by itself. Every other
-// difference is recorded in platform.billing_drift — report only (an
-// operator uses the console's actions). The platform inbox gets one email per
+// provider status, plan and period end. A payment, a failed renewal or a
+// cancellation we missed is applied (pull.go). Every other difference is
+// recorded in platform.billing_drift — report only (an operator uses the
+// console's actions). The platform inbox gets one email per
 // difference seen in two runs in a row, and one a day while live
 // subscriptions exist but no verified webhook arrived for WebhookQuietAfter.
 
@@ -33,14 +33,14 @@ const (
 // ReconcileResult sums up one run.
 type ReconcileResult struct {
 	Checked, Drift, Resolved, FetchErrors, Alerts int
-	Fixed                                         int // paid subscriptions applied without their webhook
+	Fixed                                         int // changes applied without their webhook
 	WebhooksQuiet                                 bool
 }
 
 // Subscriptions to check: every one with a provider subscription, except
 // those over on both sides.
 const qReconcileSubs = `SELECT s.tenant_id, s.provider_subscription_id, coalesce(s.provider_status, ''),
-		coalesce(p.razorpay_plan_id, ''), s.current_period_end, s.updated_at,
+		coalesce(p.razorpay_plan_id, ''), s.status, s.current_period_end, s.updated_at,
 		NOT EXISTS (SELECT 1 FROM platform.invoices i WHERE i.subscription_id = s.id AND i.status = 'paid'
 			AND coalesce(i.paid_at, i.issued_at) >= s.current_period_start - interval '2 days')
 	FROM platform.subscriptions s JOIN platform.plans p ON p.id = s.plan_id
@@ -50,7 +50,8 @@ const qReconcileSubs = `SELECT s.tenant_id, s.provider_subscription_id, coalesce
 	ORDER BY s.tenant_id LIMIT 20000`
 
 type reconcileSub struct {
-	tenantID, subID, status, plan string
+	tenantID, subID, status, plan string // status: the provider's, as we know it
+	ours                          Status
 	periodEnd                     *time.Time
 	updatedAt                     time.Time
 	noInvoice                     bool // the paid invoice of this period is not stored yet
@@ -78,7 +79,7 @@ func (s *Service) RunReconcile(ctx context.Context) (ReconcileResult, error) {
 		defer rows.Close()
 		for rows.Next() {
 			var r reconcileSub
-			if err := rows.Scan(&r.tenantID, &r.subID, &r.status, &r.plan, &r.periodEnd, &r.updatedAt, &r.noInvoice); err != nil {
+			if err := rows.Scan(&r.tenantID, &r.subID, &r.status, &r.plan, &r.ours, &r.periodEnd, &r.updatedAt, &r.noInvoice); err != nil {
 				return err
 			}
 			subs = append(subs, r)
@@ -101,10 +102,10 @@ func (s *Service) RunReconcile(ctx context.Context) (ReconcileResult, error) {
 			}
 		}
 		at := s.pullTime()
-		diffs, p, ok := s.compare(ctx, r)
+		diffs, p, invs, ok := s.compare(ctx, r)
 		if ok && p.pullable() && (len(diffs) > 0 || (r.noInvoice && p.paid())) {
 			var fixed bool
-			if fixed, err = s.applyPull(ctx, r.tenantID, p, at, r.updatedAt); err != nil {
+			if fixed, err = s.applyPull(ctx, r.tenantID, p, invs, at, r.updatedAt); err != nil {
 				if s.Log != nil {
 					s.Log.WarnContext(ctx, "reconcile pull failed", "tenant_id", r.tenantID, "err", err)
 				}
@@ -155,17 +156,30 @@ type diff struct{ field, ours, theirs string }
 
 // compare fetches one subscription and lists every field that differs
 // (nil when all agree). ok is false after a transient error.
-func (s *Service) compare(ctx context.Context, r reconcileSub) ([]diff, Subscription, bool) {
+func (s *Service) compare(ctx context.Context, r reconcileSub) ([]diff, Subscription, []Invoice, bool) {
 	p, err := s.Provider.FetchSubscription(ctx, r.subID)
 	var apiErr *APIError
 	if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 {
-		return []diff{{DriftFetch, "exists", fmt.Sprintf("provider answered %d %s", apiErr.Status, apiErr.Code)}}, p, true
+		return []diff{{DriftFetch, "exists", fmt.Sprintf("provider answered %d %s", apiErr.Status, apiErr.Code)}}, p, nil, true
 	}
 	if err != nil {
 		if s.Log != nil {
 			s.Log.WarnContext(ctx, "reconcile fetch failed", "tenant_id", r.tenantID, "err", err)
 		}
-		return nil, p, false
+		return nil, p, nil, false
+	}
+	// The invoices say more only when something moved or is missing.
+	endMoved := func() bool {
+		return p.CurrentEnd != nil && (r.periodEnd == nil || absDur(p.CurrentEnd.Sub(*r.periodEnd)) > time.Minute)
+	}
+	var invs []Invoice
+	if p.Status != r.status || r.noInvoice || r.ours != Active || endMoved() {
+		if p, invs, err = s.withInvoices(ctx, p, Sub{Status: r.ours, PeriodEnd: r.periodEnd}); err != nil {
+			if s.Log != nil {
+				s.Log.WarnContext(ctx, "reconcile invoice fetch failed", "tenant_id", r.tenantID, "err", err)
+			}
+			return nil, p, nil, false
+		}
 	}
 	var out []diff
 	if p.Status != r.status {
@@ -175,14 +189,14 @@ func (s *Service) compare(ctx context.Context, r reconcileSub) ([]diff, Subscrip
 	if p.Status != provCreated && p.PlanID != "" && p.PlanID != r.plan {
 		out = append(out, diff{DriftPlan, r.plan, p.PlanID})
 	}
-	if p.CurrentEnd != nil && (r.periodEnd == nil || absDur(p.CurrentEnd.Sub(*r.periodEnd)) > time.Minute) {
+	if endMoved() {
 		ours := ""
 		if r.periodEnd != nil {
 			ours = r.periodEnd.UTC().Format(time.RFC3339)
 		}
 		out = append(out, diff{DriftPeriodEnd, ours, p.CurrentEnd.UTC().Format(time.RFC3339)})
 	}
-	return out, p, true
+	return out, p, invs, true
 }
 
 func absDur(d time.Duration) time.Duration {
@@ -282,6 +296,11 @@ func (s *Service) opsAlert(ctx context.Context, tx tenancy.PlatformTx, key, head
 	if s.Log != nil {
 		s.Log.WarnContext(ctx, "billing alert", "heading", heading)
 	}
+	return s.inboxMail(ctx, tx, key, heading, lines)
+}
+
+// inboxMail queues an email to the platform inbox once per key.
+func (s *Service) inboxMail(ctx context.Context, tx tenancy.PlatformTx, key, heading string, lines []string) error {
 	if s.Inbox == "" {
 		return nil
 	}

@@ -98,8 +98,15 @@ export const PosProvider = ({ children }) => {
   // login takes the body of POST /api/auth/login (the cookie is already set).
   const login = useCallback(
     async (body) => {
-      setSession({ token: body.token, user: body.user, permissions: body.permissions });
-      await loadMe();
+      // loading until the tenant is known, so a shop that has not paid yet
+      // does not flash the dashboard before its payment page.
+      setLoading(true);
+      try {
+        setSession({ token: body.token, user: body.user, permissions: body.permissions });
+        await loadMe();
+      } finally {
+        setLoading(false);
+      }
     },
     [loadMe]
   );

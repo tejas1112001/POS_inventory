@@ -4,6 +4,10 @@ Hello,
 
 {{range .Lines}}{{.}}
 
+{{end}}{{if .Facts}}{{range .Facts}}{{.Label}}: {{.Value}}
+{{end}}
+{{end}}{{range .After}}{{.}}
+
 {{end}}{{if .Link}}{{.Action}}: {{.Link}}
 
 {{end}}-- 

@@ -84,7 +84,7 @@ func TestChargedClearsGraceAndNotices(t *testing.T) {
 		SubscriptionID: "sub_1", CustomerID: "cust_1", PlanID: "plan_pro", ProviderStatus: "active",
 		Invoice: &Invoice{ID: "inv_1", AmountMinor: 49900, Status: "paid"}}, t0, DefaultConfig)
 	require.Equal(t, Active, first.Sub.Status)
-	require.Empty(t, first.Notices, "no renewal notice on the first charge")
+	require.Empty(t, first.Notices, "the receipt goes out when the invoice is stored")
 	require.Equal(t, end, *first.Sub.PeriodEnd)
 	require.Equal(t, "sub_1", first.Sub.ProviderSubID)
 	require.Equal(t, "cust_1", first.Sub.ProviderCustomerID)
@@ -94,12 +94,14 @@ func TestChargedClearsGraceAndNotices(t *testing.T) {
 	renewal := Apply(Sub{Status: Grace, GraceEnd: tp(t0)}, Event{ID: "evt_2", Type: EvCharged, CreatedAt: t0, PaidCount: 2,
 		Invoice: &Invoice{ID: "inv_2"}}, t0, DefaultConfig)
 	require.Nil(t, renewal.Sub.GraceEnd)
-	require.Equal(t, []Notice{{NoticeRenewal, "inv_2"}}, renewal.Notices)
+	require.Empty(t, renewal.Notices)
 
 	for _, from := range []Status{Suspended, ReadOnly, Expired, Cancelled} {
-		r := Apply(Sub{Status: from}, Event{Type: EvActivated, CreatedAt: t0}, t0, DefaultConfig)
+		r := Apply(Sub{Status: from, TrialEnd: tp(t0)}, Event{Type: EvActivated, CreatedAt: t0}, t0, DefaultConfig)
 		require.Equal(t, []Notice{{NoticeReactivated, "2026-10-24T12:00:00Z"}}, r.Notices, string(from))
 	}
+	require.Empty(t, Apply(Sub{Status: ReadOnly}, Event{Type: EvActivated, CreatedAt: t0}, t0, DefaultConfig).Notices,
+		"a pay-first shop was never open: no welcome back")
 	r := Apply(Sub{Status: ReadOnly}, Event{Type: EvResumed, CreatedAt: t0}, t0, DefaultConfig)
 	require.Equal(t, []Notice{{NoticeReactivated, "2026-10-24T12:00:00Z"}}, r.Notices)
 }
@@ -140,15 +142,18 @@ func TestCancelledRecordsTime(t *testing.T) {
 }
 
 func TestTick(t *testing.T) {
-	// A trial that ended unpaid becomes read-only; with a provider
-	// subscription it waits for the first charge.
+	// A trial that ended unpaid becomes read-only; with a payment method
+	// set up it waits for the first charge.
 	s, n, ok := Tick(Sub{Status: Trialing, TrialEnd: tp(t0.Add(-time.Minute))}, t0, DefaultConfig)
 	require.True(t, ok)
 	require.Equal(t, ReadOnly, s.Status)
 	require.Empty(t, n)
-	_, _, ok = Tick(Sub{Status: Trialing, TrialEnd: tp(t0.Add(-time.Hour)), ProviderSubID: "sub_1"}, t0, DefaultConfig)
+	_, _, ok = Tick(Sub{Status: Trialing, TrialEnd: tp(t0.Add(-time.Hour)), ProviderSubID: "sub_1", ProviderStatus: provAuthenticated}, t0, DefaultConfig)
 	require.False(t, ok)
-	s, _, ok = Tick(Sub{Status: Trialing, TrialEnd: tp(t0.Add(-25 * time.Hour)), ProviderSubID: "sub_1"}, t0, DefaultConfig)
+	// A payment popup that was only opened gives no extra time.
+	_, _, ok = Tick(Sub{Status: Trialing, TrialEnd: tp(t0.Add(-time.Minute)), ProviderSubID: "sub_1", ProviderStatus: provCreated}, t0, DefaultConfig)
+	require.True(t, ok)
+	s, _, ok = Tick(Sub{Status: Trialing, TrialEnd: tp(t0.Add(-25 * time.Hour)), ProviderSubID: "sub_1", ProviderStatus: provAuthenticated}, t0, DefaultConfig)
 	require.True(t, ok)
 	require.Equal(t, ReadOnly, s.Status)
 	_, _, ok = Tick(Sub{Status: Trialing, TrialEnd: tp(t0.Add(time.Minute))}, t0, DefaultConfig)
@@ -195,7 +200,18 @@ func TestReminders(t *testing.T) {
 		Reminders(Sub{Status: Cancelled, PeriodEnd: tp(t0.Add(50 * time.Hour))}, t0))
 	require.Equal(t, []Notice{{"subscription_ending_1", "2026-10-24"}},
 		Reminders(Sub{Status: Active, CancelAtPeriodEnd: true, PeriodEnd: tp(t0.Add(10 * time.Hour))}, t0))
-	require.Empty(t, Reminders(Sub{Status: Active, PeriodEnd: tp(t0.Add(10 * time.Hour))}, t0), "renewing: no reminder")
+	require.Empty(t, Reminders(Sub{Status: Active, PeriodEnd: tp(t0.Add(10 * time.Hour))}, t0), "nothing to take at the provider: no reminder")
+
+	// A payment taken automatically is announced 3 days ahead, once per date.
+	paying := Sub{Status: Active, ProviderSubID: "sub_1", ProviderStatus: provActive, PeriodEnd: tp(t0.Add(80 * time.Hour))}
+	require.Empty(t, Reminders(paying, t0))
+	require.Equal(t, []Notice{{NoticeRenewalSoon, "2026-10-27"}}, Reminders(paying, t0.Add(10*time.Hour)))
+	require.Empty(t, Reminders(paying, t0.Add(80*time.Hour)), "already due")
+	paying.CancelAtPeriodEnd = true
+	require.Equal(t, []Notice{{"subscription_ending_3", "2026-10-27"}}, Reminders(paying, t0.Add(10*time.Hour)), "cancelled: it ends")
+	// A trial with the payment set up is not asked to choose a plan.
+	require.Equal(t, []Notice{{NoticeRenewalSoon, "2026-10-26"}},
+		Reminders(Sub{Status: Trialing, ProviderSubID: "sub_1", ProviderStatus: provAuthenticated, TrialEnd: tp(t0.Add(48 * time.Hour))}, t0))
 
 	require.Equal(t, []Notice{{NoticeGraceEnding, "2026-10-25"}}, Reminders(Sub{Status: Grace, GraceEnd: tp(t0.Add(12 * time.Hour))}, t0))
 	require.Empty(t, Reminders(Sub{Status: PastDue, GraceEnd: tp(t0.Add(48 * time.Hour))}, t0))
@@ -206,6 +222,30 @@ func TestTenantStatus(t *testing.T) {
 	for _, s := range []Status{Trialing, Active, PastDue, Grace, Suspended, Cancelled, ReadOnly} {
 		require.Equal(t, string(s), TenantStatus(s))
 	}
+}
+
+func TestRenewalBanner(t *testing.T) {
+	end := time.Date(2027, 1, 13, 18, 30, 0, 0, time.UTC) // midnight in India
+	s := Sub{Status: Active, ProviderSubID: "sub_1", ProviderStatus: provActive, PeriodEnd: &end}
+	require.Nil(t, renewalBanner(s, end.Add(-8*24*time.Hour), "Shop Pro", "₹499"))
+	b := renewalBanner(s, end.Add(-7*24*time.Hour), "Shop Pro", "₹499")
+	require.Equal(t, "Your Shop Pro plan renews on 14 Jan 2027. ₹499 will be taken automatically.", b.Message)
+	require.Equal(t, "info", b.Level)
+	require.True(t, b.Dismissible)
+	require.Equal(t, "/billing", b.Action.Path)
+	next := end.AddDate(0, 1, 0)
+	s.PeriodEnd = &next
+	require.NotEqual(t, b.ID, renewalBanner(s, next.Add(-time.Hour), "Shop Pro", "₹499").ID, "closed once, back for the next payment")
+	require.Nil(t, renewalBanner(s, next, "Shop Pro", "₹499"), "the date has passed")
+	trial := Sub{Status: Trialing, ProviderSubID: "sub_1", ProviderStatus: provAuthenticated, TrialEnd: &end}
+	require.Equal(t, "Your trial ends on 14 Jan 2027. Your Shop Pro plan then starts and ₹499 will be taken automatically.",
+		renewalBanner(trial, end.Add(-time.Hour), "Shop Pro", "₹499").Message)
+	for _, off := range []Sub{{Status: Active, PeriodEnd: &end}, {Status: Active, ProviderSubID: "s", ProviderStatus: provCreated, PeriodEnd: &end},
+		{Status: PastDue, ProviderSubID: "s", ProviderStatus: provActive, PeriodEnd: &end},
+		{Status: Active, ProviderSubID: "s", ProviderStatus: provActive, PeriodEnd: &end, CancelAtPeriodEnd: true}} {
+		require.Nil(t, renewalBanner(off, end.Add(-time.Hour), "Shop Pro", "₹499"))
+	}
+	require.Contains(t, BannerFor(Sub{Status: Cancelled, PeriodEnd: &end}, end.Add(-time.Hour)).Message, "14 Jan 2027", "dates are Indian dates")
 }
 
 func TestBillingBanner(t *testing.T) {

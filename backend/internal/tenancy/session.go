@@ -54,6 +54,9 @@ type Tenant struct {
 	Role      RoleName
 	DBCluster string
 	PlanID    int64
+	// AwaitingPayment marks a pay-first shop that has never paid: read-only,
+	// and the staff app shows only the payment page.
+	AwaitingPayment bool
 }
 
 // querier is the subset of pgx.Tx that repositories use (sqlc's DBTX).

@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowRightLeft, CreditCard, ExternalLink, Loader2 } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, ArrowRightLeft, CreditCard, ExternalLink, Loader2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { SectionCard } from '@/components/shared/section-card';
 import { Button } from '@/components/ui/button';
 import { usePermission } from '@/context/PermissionContext';
+import useBilling, { isOverdue } from '@/hooks/useBilling';
 import { api } from '@/services/api';
 import { formatDate } from '@/lib/format';
-import { loadRazorpay, openPayment } from '@/lib/razorpay';
+import { failText, money, safeUrl } from '@/lib/billing';
 import { cn } from '@/lib/utils';
 
 const STATUS = {
@@ -35,30 +36,6 @@ const FEATURES = {
   custom_domain: 'Custom domain',
 };
 
-// Plan prices are in minor units (paise, cents) of the plan's currency.
-function money(minor, currency) {
-  try {
-    return new Intl.NumberFormat('en-IN', { style: 'currency', currency: currency || 'INR' }).format((Number(minor) || 0) / 100);
-  } catch {
-    return `${(Number(minor) || 0) / 100} ${currency || ''}`;
-  }
-}
-
-// Only https links from the billing provider are followed.
-const safeUrl = (u) => (typeof u === 'string' && /^https:\/\/[^\s"<>]+$/i.test(u) ? u : null);
-
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const confirmPayment = () => api.post('/api/billing/confirm', {}, { quiet: true }).then((r) => r?.state);
-
-// The plan to pay for after the reload that allows the popup (lib/razorpay.js).
-const RESUME_KEY = 'billing-resume-plan';
-
-const NOTES = {
-  active: 'Payment received. Your plan is active.',
-  scheduled: 'Payment is set up. Your plan starts when the trial ends, and the first payment is taken then.',
-  waiting: 'We are still waiting for the payment to be confirmed. We check again automatically within an hour. Do not pay again.',
-};
-
 // Billing shows the shop's plan, usage against its limits and invoices,
 // and lets a billing manager start a subscription. Payment happens in the
 // provider's popup; the shop becomes active only after the server has asked
@@ -66,23 +43,8 @@ const NOTES = {
 export default function Billing() {
   const { hasPermission } = usePermission();
   const canManage = hasPermission('billing', 'manage');
-  const [sub, setSub] = useState(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState('');
-  const [note, setNote] = useState('');
+  const { sub, error, setError, busy, setBusy, note, load, checkout, payOverdue } = useBilling(canManage);
   const [change, setChange] = useState(null); // preview of a plan change
-  const started = useRef(false);
-
-  const load = () =>
-    api
-      .get('/api/billing/subscription', { quiet: true })
-      .then((s) => {
-        setSub(s);
-        return s;
-      })
-      .catch((err) => setError(err.message));
-
-  const failText = (err) => (err.status === 503 ? 'The payment service is not answering. Try again in a few minutes.' : err.message);
 
   // previewChange asks the server what a change would do before confirming.
   const previewChange = async (planCode) => {
@@ -122,81 +84,6 @@ export default function Billing() {
     }
   };
 
-  // checkPayment asks the server until it has an answer from the provider.
-  // The money can take a few seconds to be confirmed after the popup closes.
-  const checkPayment = async () => {
-    for (let i = 0; i < 8; i++) {
-      if (i > 0) await wait(2500);
-      const state = await confirmPayment().catch(() => 'waiting');
-      if (state && state !== 'waiting') return state;
-    }
-    return 'waiting';
-  };
-
-  const checkout = async (plan, resumed = false) => {
-    setBusy(plan.code);
-    setError('');
-    setNote('');
-    try {
-      const res = await api.post('/api/billing/checkout', { planCode: plan.code }, { quiet: true });
-      if (!res?.keyId) {
-        const url = safeUrl(res?.url);
-        if (!url) throw new Error('The payment page could not be opened.');
-        window.location.assign(url);
-        return;
-      }
-      let Razorpay;
-      try {
-        Razorpay = await loadRazorpay();
-      } catch {
-        if (resumed) throw new Error('The payment window could not be opened. Check your internet connection or ad blocker and try again.');
-        sessionStorage.setItem(RESUME_KEY, plan.code);
-        window.location.assign('/billing');
-        return;
-      }
-      const result = await openPayment(Razorpay, { ...res, description: plan.name });
-      // Closed can still mean paid (for example in a bank app), so ask once.
-      const state = result === 'paid' ? await checkPayment() : await confirmPayment().catch(() => 'waiting');
-      if (result === 'paid' || state !== 'waiting') setNote(NOTES[state] || NOTES.waiting);
-      await load();
-      setBusy('');
-    } catch (err) {
-      setError(
-        err.code === 'INVALID_STATE'
-          ? err.message
-          : err.status === 503
-            ? 'The payment service is not answering. Try again in a few minutes.'
-            : err.message
-      );
-      if (err.code === 'INVALID_STATE') await load(); // an earlier payment was found
-      setBusy('');
-    }
-  };
-
-  // On opening: finish a checkout that needed the reload, and find a
-  // payment that was made but not recorded yet.
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    (async () => {
-      const s = await load();
-      if (!s || !canManage || !s.canSubscribe) return;
-      const code = sessionStorage.getItem(RESUME_KEY);
-      sessionStorage.removeItem(RESUME_KEY);
-      const plan = s.plans?.find((p) => p.code === code);
-      if (plan) {
-        await checkout(plan, true);
-      } else if (s.subscribed) {
-        const state = await confirmPayment().catch(() => 'waiting');
-        if (state !== 'waiting') {
-          setNote(NOTES[state] || '');
-          await load();
-        }
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   if (!sub) {
     return (
       <div className="p-4 text-sm text-muted-foreground">
@@ -228,6 +115,8 @@ export default function Billing() {
         </div>
       )}
 
+      {isOverdue(sub) && <Overdue sub={sub} canManage={canManage} busy={busy} onPay={payOverdue} />}
+
       <SectionCard title="Your plan" action={<span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', cls)}>{label}</span>}>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -238,7 +127,7 @@ export default function Billing() {
           </div>
           <dl className="grid gap-x-8 gap-y-1 text-sm sm:grid-cols-2">
             {sub.status === 'trialing' && sub.trialEnd && <DateRow label="Trial ends" value={sub.trialEnd} />}
-            {sub.currentPeriodEnd && <DateRow label={sub.cancelAtPeriodEnd || sub.status === 'cancelled' ? 'Ends on' : 'Renews on'} value={sub.currentPeriodEnd} />}
+            {sub.currentPeriodEnd && <DateRow label={isOverdue(sub) ? 'Paid until' : sub.cancelAtPeriodEnd || sub.status === 'cancelled' ? 'Ends on' : 'Renews on'} value={sub.currentPeriodEnd} />}
             {sub.graceEnd && <DateRow label="Pay by" value={sub.graceEnd} />}
           </dl>
         </div>
@@ -256,8 +145,8 @@ export default function Billing() {
           </div>
         )}
         {sub.paymentReady && <p className="mt-3 text-sm text-muted-foreground">Payment is set up. The first payment is taken when the trial ends.</p>}
-        {/* A failed renewal is paid on the provider's page. */}
-        {canManage && pending && ['past_due', 'grace'].includes(sub.status) && !sub.canSubscribe && (
+        {/* Without a payment popup a failed renewal is paid on the provider's page. */}
+        {canManage && pending && isOverdue(sub) && !sub.canSubscribe && (
           <a href={pending} className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
             Pay the overdue amount <ExternalLink className="size-3.5" />
           </a>
@@ -406,6 +295,35 @@ export default function Billing() {
         )}
       </SectionCard>
     </div>
+  );
+}
+
+// Overdue: the last payment failed. What happens next and one button to pay.
+function Overdue({ sub, canManage, busy, onPay }) {
+  const price = money(sub.plan?.priceMinor || 0, sub.plan?.currency);
+  const listed = sub.plans?.some((p) => p.code === sub.plan?.code);
+  const canPay = canManage && (sub.canUpdateCard || (sub.canSubscribe && listed));
+  return (
+    <section role="alert" className="rounded-2xl border border-danger/30 bg-danger-bg p-4 text-danger-fg sm:p-5">
+      <div className="flex items-start gap-3">
+        <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <h2 className="font-bold">Your last payment failed</h2>
+          <p className="mt-1 text-sm">
+            {price} for {sub.plan?.name} could not be taken.{sub.graceEnd && ` Pay by ${formatDate(sub.graceEnd)} to keep your shop open.`}
+          </p>
+          {sub.canUpdateCard && <p className="mt-1 text-sm">We try the same card or UPI again once a day for 3 days. To pay now, use another card.</p>}
+          {sub.canSubscribe && <p className="mt-1 text-sm">Your new period starts on the day you pay.</p>}
+          {canPay ? (
+            <Button className="mt-3 h-11 w-full sm:w-auto" onClick={onPay} disabled={!!busy}>
+              {busy ? <Loader2 className="size-4 animate-spin" /> : <CreditCard className="size-4" />} Pay {price} now
+            </Button>
+          ) : (
+            !canManage && <p className="mt-2 text-sm">Ask the shop owner to pay.</p>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 

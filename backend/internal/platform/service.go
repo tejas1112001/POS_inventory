@@ -55,6 +55,14 @@ type Config struct {
 	// IssueOwnerInvite creates a one-time invite link for a tenant's owner
 	// (until the email worker of step 9 sends it). Nil disables the action.
 	IssueOwnerInvite func(ctx context.Context, tenantID string, m Meta) (url string, expires time.Time, err error)
+	// OwnerAccess reports the sign-in state of a tenant's owner, and
+	// SendOwnerReset emails them a password reset link. Nil disables the
+	// owner login card.
+	OwnerAccess    func(ctx context.Context, tenantID string) (OwnerAccess, error)
+	SendOwnerReset func(ctx context.Context, tenantID string, m Meta) error
+	// MailQueued wakes the mail worker after platform mail is queued
+	// (optional: its sweep finds the emails too).
+	MailQueued func(context.Context)
 	// Billing is the SaaS billing service (step 16); its Provider is nil
 	// when billing is off.
 	Billing *billing.Service

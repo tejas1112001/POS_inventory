@@ -13,6 +13,7 @@ export default function Plans() {
   const [plans, setPlans] = useState(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null); // plan, or {} for a new one
+  const [showInactive, setShowInactive] = useState(false);
 
   const load = useCallback(() => {
     api
@@ -21,6 +22,9 @@ export default function Plans() {
       .catch((err) => setError(err.message));
   }, []);
   useEffect(load, [load]);
+
+  const inactive = (plans || []).filter((p) => !p.isActive).length;
+  const shown = (plans || []).filter((p) => showInactive || p.isActive);
 
   return (
     <div className="stack">
@@ -35,9 +39,10 @@ export default function Plans() {
         }
       />
       <Notice kind="error">{error}</Notice>
+      {inactive > 0 && <Check label={`Show inactive plans (${inactive})`} checked={showInactive} onChange={setShowInactive} />}
       <Table
         loading={!plans && !error}
-        rows={plans || []}
+        rows={shown}
         onRowClick={can('plans:manage') ? setEditing : undefined}
         columns={[
           { key: 'name', label: 'Plan', render: (p) => <><strong>{p.name}</strong> <span className="mono muted small">{p.code}</span></> },

@@ -137,6 +137,8 @@ func (h *HTTP) mountConsole(r chi.Router) {
 		p.With(h.need(PermTenantsDelete), h.stepUpRequired).Post("/tenants/{id}/restore", h.restore)
 		p.With(h.need(PermTenantsCreate)).Post("/tenants/{id}/provisioning/retry", h.retry)
 		p.With(h.need(PermTenantsEdit), h.stepUpRequired).Post("/tenants/{id}/owner-invite", h.ownerInvite)
+		p.With(h.need(PermTenantsView)).Get("/tenants/{id}/owner-login", h.ownerLogin)
+		p.With(h.need(PermTenantsEdit)).Post("/tenants/{id}/owner-login/resend", h.resendOwnerLogin)
 		p.With(h.needAny(PermAuditViewAll, PermAuditViewOwn)).Get("/audit", h.audit)
 		h.mountTenantExtras(p)
 		h.mountPlatformUsers(p)

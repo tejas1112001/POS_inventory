@@ -15,12 +15,32 @@ type BillingNotice struct {
 	Date         string // the end date the notice is about
 	PayURL       string
 	TenantURL    string
+	Receipt      *PaymentReceipt // payment_receipt only
+	// renewal_upcoming only: what is taken on Date, and whether it is the
+	// first payment after a trial.
+	Plan, Amount string
+	FirstPayment bool
 }
+
+// PaymentReceipt is what a shop paid for. Amounts and dates are already
+// formatted; empty fields are left out of the email.
+type PaymentReceipt struct {
+	Plan, Amount, PaidOn string
+	PeriodStart          string
+	ValidUntil           string
+	AutoRenews           bool
+	PaymentID, InvoiceID string
+}
+
+// Fact is one labelled line of a receipt.
+type Fact struct{ Label, Value string }
 
 type billingView struct {
 	page
 	Heading, Action, Link string
 	Lines                 []string
+	Facts                 []Fact
+	After                 []string // below the facts
 }
 
 func plural(n string) string {
@@ -66,10 +86,24 @@ func RenderBillingNotice(d BillingNotice) (Rendered, error) {
 		v.Lines = []string{"The subscription of " + shop + " was cancelled and ends on " + date + ".",
 			"After that the shop becomes read-only. Subscribe again at any time to continue."}
 		signIn("Subscribe again")
+	case "renewal_upcoming":
+		plan, amount := oneLine(d.Plan, 80), oneLine(d.Amount, 40)
+		subj = fmt.Sprintf("Your %s plan renews on %s", plan, date)
+		v.Heading = "Your plan renews on " + date
+		v.Lines = []string{"The " + plan + " plan of " + shop + " on " + platform + " renews on " + date + "."}
+		if d.FirstPayment {
+			subj = fmt.Sprintf("Your %s plan starts on %s", plan, date)
+			v.Heading = "Your plan starts on " + date
+			v.Lines = []string{"The free trial of " + shop + " on " + platform + " ends on " + date + ". Your " + plan + " plan starts then."}
+		}
+		v.Lines = append(v.Lines, amount+" will be taken automatically, so you do not need to do anything. Please keep enough balance in your account.",
+			"You can see your plan on the Billing page of your shop.")
+		signIn("Open your shop")
 	case "payment_failed":
 		subj = "Payment failed for " + shop
 		v.Heading = "We could not take your payment"
 		v.Lines = []string{"The latest payment for " + shop + " on " + platform + " did not go through.",
+			"The same card or UPI may be tried again in the next 3 days, so please keep enough balance. To pay now, sign in and open Billing.",
 			"Please pay by " + date + ". After that the shop is suspended until payment is made."}
 		pay()
 	case "grace_ending":
@@ -85,7 +119,7 @@ func RenderBillingNotice(d BillingNotice) (Rendered, error) {
 		if d.PayURL != "" {
 			v.Action, v.Link = "Pay now", d.PayURL
 		} else {
-			v.Lines = append(v.Lines, "Reply to this email and we will send you a payment link.")
+			v.Lines = append(v.Lines, "Reply to this email and we will help you pay and reopen your shop.")
 		}
 	case "pending_deletion":
 		subj = shop + " is scheduled for deletion"
@@ -103,19 +137,48 @@ func RenderBillingNotice(d BillingNotice) (Rendered, error) {
 		v.Heading = "Welcome back"
 		v.Lines = []string{"Thank you. " + shop + " is active again and everyone can sign in and sell as usual."}
 		signIn("Open your shop")
-	case "renewal_success":
+	case "payment_receipt":
+		if d.Receipt == nil {
+			return Rendered{}, fmt.Errorf("mailtmpl: %s without a receipt", d.Kind)
+		}
 		subj = "Payment received for " + shop
 		v.Heading = "Payment received"
-		v.Lines = []string{"Thank you. The subscription of " + shop + " on " + platform + " is renewed."}
-		if date != "" {
-			v.Lines = append(v.Lines, "The next renewal is on "+date+".")
-		}
+		v.Lines = []string{"Thank you. We received your payment for " + shop + " on " + platform + "."}
+		v.Facts, v.After = receiptFacts(shop, *d.Receipt)
+		signIn("Open your shop")
 	default:
 		return Rendered{}, fmt.Errorf("mailtmpl: unknown billing notice %q", d.Kind)
 	}
 	v.Title = subject(subj)
 	text, html, err := render("billing", v)
 	return Rendered{Subject: subject(subj), Text: text, HTML: html}, err
+}
+
+func receiptFacts(shop string, r PaymentReceipt) (facts []Fact, after []string) {
+	add := func(label, value string) {
+		if value = oneLine(value, 120); value != "" {
+			facts = append(facts, Fact{label, value})
+		}
+	}
+	add("Shop", shop)
+	add("Plan", r.Plan)
+	add("Amount paid", r.Amount)
+	add("Paid on", r.PaidOn)
+	add("Plan starts", r.PeriodStart)
+	add("Valid until", r.ValidUntil)
+	if r.AutoRenews {
+		add("Next payment", r.ValidUntil)
+	}
+	add("Payment ID", r.PaymentID)
+	add("Invoice ID", r.InvoiceID)
+	if until := oneLine(r.ValidUntil, 40); until != "" {
+		if r.AutoRenews {
+			after = append(after, "The plan renews by itself on "+until+". You do not need to do anything.")
+		} else {
+			after = append(after, "The plan ends on "+until+" and does not renew by itself.")
+		}
+	}
+	return facts, append(after, "Keep this email as your payment receipt. It is not a GST tax invoice.")
 }
 
 // webLink keeps only plain http(s) links on one line.

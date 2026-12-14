@@ -148,11 +148,12 @@ func TestBillingNotices(t *testing.T) {
 		"deletion_warning_14":   "Asha General Stores will be deleted in 14 days",
 		"deletion_warning_1":    "Asha General Stores will be deleted in 1 day",
 		"reactivated":           "Asha General Stores is active again",
-		"renewal_success":       "Payment received for Asha General Stores",
+		"payment_receipt":       "Payment received for Asha General Stores",
+		"renewal_upcoming":      "Your Shop Pro plan renews on 31 Oct 2026",
 	}
 	for kind, subj := range kinds {
 		d := base
-		d.Kind = kind
+		d.Kind, d.Receipt, d.Plan, d.Amount = kind, &PaymentReceipt{}, "Shop Pro", "₹499"
 		r, err := RenderBillingNotice(d)
 		require.NoError(t, err, kind)
 		require.Equal(t, subj, r.Subject, kind)
@@ -164,6 +165,32 @@ func TestBillingNotices(t *testing.T) {
 	require.NoError(t, err)
 	golden(t, "billing_payment_failed", r)
 	require.Contains(t, r.Text, "Pay now: https://rzp.io/i/abc123")
+
+	d.Kind, d.PayURL, d.Plan, d.Amount = "renewal_upcoming", "", "Shop Pro", "₹499"
+	r, err = RenderBillingNotice(d)
+	require.NoError(t, err)
+	golden(t, "billing_renewal_upcoming", r)
+	d.FirstPayment = true
+	r, err = RenderBillingNotice(d)
+	require.NoError(t, err)
+	require.Equal(t, "Your Shop Pro plan starts on 31 Oct 2026", r.Subject)
+
+	d.Kind = "payment_receipt"
+	d.Receipt = &PaymentReceipt{Plan: "Starter (Monthly)", Amount: "₹499", PaidOn: "14 Dec 2026", PeriodStart: "14 Dec 2026",
+		ValidUntil: "14 Jan 2027", AutoRenews: true, PaymentID: "pay_1", InvoiceID: "inv_1"}
+	r, err = RenderBillingNotice(d)
+	require.NoError(t, err)
+	golden(t, "billing_receipt", r)
+	require.Contains(t, r.Text, "Valid until: 14 Jan 2027\nNext payment: 14 Jan 2027\n")
+	d.Receipt.AutoRenews = false
+	r, err = RenderBillingNotice(d)
+	require.NoError(t, err)
+	require.NotContains(t, r.Text, "Next payment")
+	require.Contains(t, r.Text, "The plan ends on 14 Jan 2027")
+	d.Receipt = nil
+	_, err = RenderBillingNotice(d)
+	require.Error(t, err, "a receipt needs its details")
+	d.PayURL = base.PayURL
 
 	// Suspended without a payment link: no sign-in link (nobody can sign in).
 	d.Kind, d.PayURL = "suspended", ""

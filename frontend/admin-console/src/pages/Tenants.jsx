@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api, query } from '../api';
 import { useSession } from '../session';
 import { Button, Modal, Notice, Pager, Select, StatusBadge, Table, TextInput, PageHeader } from '../components/ui';
-import { bytes, formatDate, formatDateTime } from '../lib/format';
+import { bytes, formatDate, formatDateTime, money } from '../lib/format';
 
 const STATUSES = ['', 'trialing', 'active', 'past_due', 'grace', 'cancelled', 'read_only', 'suspended', 'pending_deletion', 'provisioning', 'failed', 'deleted'];
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/;
@@ -197,12 +197,19 @@ export default function Tenants() {
 
 function CreateTenant({ types, onClose, onCreated }) {
   const { can } = useSession();
-  const [form, setForm] = useState({ name: '', slug: '', ownerEmail: '', ownerName: '', planCode: '', currency: 'INR', locale: 'en-IN', timezone: 'Asia/Kolkata', businessType: 'retail' });
+  const [form, setForm] = useState({ name: '', slug: '', ownerEmail: '', ownerName: '', planCode: '', currency: 'INR', locale: 'en-IN', timezone: 'Asia/Kolkata', businessType: 'retail', startMode: 'trial' });
   const [plans, setPlans] = useState([]);
   const [fields, setFields] = useState({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
+
+  // Pay first offers only the plans a shop can pay for online.
+  const payFirst = form.startMode === 'pay_first';
+  const buyable = plans.filter((p) => p.isPublic && p.razorpayPlanId);
+  const setStart = (v) => setForm((f) => ({ ...f, startMode: v, planCode: v === 'pay_first' && !buyable.some((p) => p.code === f.planCode) ? '' : f.planCode }));
+  const trialDays = plans.find((p) => p.code === (form.planCode || 'trial'))?.trialDays || 14;
+  const planOption = (p) => ({ value: p.code, label: `${p.name}, ${money(p.priceMinor, p.currency)} / ${p.interval === 'yearly' ? 'year' : 'month'}` });
 
   useEffect(() => {
     if (can('plans:manage') || can('billing:view')) api.get('/plans').then((p) => setPlans((p || []).filter((x) => x.isActive))).catch(() => {});
@@ -213,6 +220,7 @@ function CreateTenant({ types, onClose, onCreated }) {
     const f = {};
     if (!form.name.trim()) f.name = 'Enter the business name.';
     if (!SLUG.test(form.slug) || form.slug.includes('--')) f.slug = '3–30 lowercase letters, digits and single hyphens.';
+    if (payFirst && !form.planCode) f.planCode = 'Choose the plan the shop pays for.';
     if (!form.ownerEmail.includes('@')) f.ownerEmail = 'Enter the owner’s email.';
     setFields(f);
     if (Object.keys(f).length) return;
@@ -238,11 +246,19 @@ function CreateTenant({ types, onClose, onCreated }) {
           <TextInput label="Owner email" type="email" value={form.ownerEmail} onChange={set('ownerEmail')} error={fields.ownerEmail} />
           <TextInput label="Owner name" value={form.ownerName} onChange={set('ownerName')} error={fields.ownerName} />
           <Select
+            label="How the shop starts"
+            value={form.startMode}
+            onChange={setStart}
+            error={fields.startMode}
+            hint={payFirst ? 'The owner signs in to a payment page. The shop opens after the first payment.' : 'The shop works at once. It becomes read-only if nobody pays by the end of the trial.'}
+            options={[{ value: 'trial', label: `Free trial (${trialDays} days)` }, { value: 'pay_first', label: 'Pay first' }]}
+          />
+          <Select
             label="Plan"
             value={form.planCode}
             onChange={set('planCode')}
             error={fields.planCode}
-            options={[{ value: '', label: 'Default (trial)' }, ...plans.map((p) => ({ value: p.code, label: `${p.name} (${p.code})` }))]}
+            options={payFirst ? [{ value: '', label: 'Choose a plan' }, ...buyable.map(planOption)] : [{ value: '', label: 'Default (trial)' }, ...plans.map(planOption)]}
           />
           <TextInput label="Currency" value={form.currency} onChange={(v) => set('currency')(v.toUpperCase())} error={fields.currency} maxLength={3} />
           <TextInput label="Number format" value={form.locale} onChange={set('locale')} error={fields.locale} hint="en-IN, en-US, …" />

@@ -435,7 +435,8 @@ func (s *Service) Me(ctx context.Context, t tenancy.Tenant, p Principal) (MeBody
 			Scan(&name, &currency, &locale, &tz); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		out.Tenant = map[string]any{"name": name, "currency": currency, "locale": locale, "timezone": tz, "status": t.Status}
+		out.Tenant = map[string]any{"name": name, "currency": currency, "locale": locale, "timezone": tz, "status": t.Status,
+			"awaitingPayment": t.AwaitingPayment}
 		return nil
 	})
 	list := make([]string, 0, len(p.Perms))
@@ -511,8 +512,8 @@ func (s *Service) checkAndHash(ctx context.Context, t tenancy.Tenant, u userRow,
 // Forgot queues a reset email when the account exists. The caller always
 // answers 202, so nothing reveals whether the email is registered.
 func (s *Service) Forgot(ctx context.Context, t tenancy.Tenant, email string, m Meta) error {
-	if blockedStatuses[t.Status] || readOnlyStatuses[t.Status] {
-		return nil
+	if blockedStatuses[t.Status] {
+		return nil // a read-only shop may: its owner must be able to sign in and pay
 	}
 	email = strings.TrimSpace(email)
 	if email == "" || len(email) > 254 {
@@ -648,25 +649,14 @@ func minTime(a, b time.Time) time.Time {
 func (s *Service) OwnerInviteLink(ctx context.Context, t tenancy.Tenant, m Meta) (string, time.Time, error) {
 	var raw string
 	err := s.tx(ctx, t, func(tx tenancy.TenantTx) error {
-		var (
-			uid         int64
-			email, name string
-			hasPassword bool
-		)
-		err := tx.QueryRow(ctx, `SELECT u.id, u.email::text, u.name, u.password_hash IS NOT NULL FROM users u
-			JOIN roles r ON r.id = u.role_id
-			WHERE r.system_key = 'owner' AND u.deleted_at IS NULL AND u.status = 'Active'
-			ORDER BY u.id LIMIT 1`).Scan(&uid, &email, &name, &hasPassword)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return apperr.Conflict(apperr.CodeInvalidState, "Tenant has no active owner")
-		}
+		uid, o, err := ownerOf(ctx, tx)
 		if err != nil {
 			return err
 		}
-		if hasPassword {
+		if o.HasPassword {
 			return apperr.Conflict(apperr.CodeInvalidState, "The owner has already set a password; use password reset")
 		}
-		raw, err = s.IssueToken(ctx, tx, t, uid, email, name, "invite", InviteTokenTTL, "owner_invite", false, m)
+		raw, err = s.IssueToken(ctx, tx, t, uid, o.Email, o.Name, "invite", InviteTokenTTL, "owner_invite", false, m)
 		return err
 	})
 	if err != nil {
