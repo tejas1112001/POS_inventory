@@ -11,6 +11,9 @@ const RESUME_KEY = 'billing-resume-plan';
 // Stands for "pay the overdue renewal" in place of a plan.
 const OVERDUE = { code: '@overdue', name: 'Overdue payment' };
 
+// Sent on window after a payment, so the banners are read again.
+export const BILLING_CHANGED = 'billing-changed';
+
 export const isOverdue = (sub) => ['past_due', 'grace'].includes(sub?.status);
 
 const NOTES = {
@@ -79,6 +82,7 @@ export default function useBilling(canManage) {
       const state = result === 'paid' ? await checkPayment() : await confirmPayment().catch(() => 'waiting');
       if (result === 'paid' || state !== 'waiting') setPayState(state);
       await load();
+      if (state !== 'waiting') window.dispatchEvent(new Event(BILLING_CHANGED));
       setBusy('');
     } catch (err) {
       setError(failText(err));
@@ -105,6 +109,7 @@ export default function useBilling(canManage) {
         if (state !== 'waiting') {
           setPayState(state);
           await load();
+          window.dispatchEvent(new Event(BILLING_CHANGED));
         }
       }
     })();
