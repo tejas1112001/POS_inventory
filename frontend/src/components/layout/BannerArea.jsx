@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { AlertTriangle, Info, ShieldAlert, X } from 'lucide-react';
 import { api } from '@/services/api';
+import { BILLING_CHANGED } from '@/hooks/useBilling';
 import { usePos } from '@/hooks/usePos';
 import { cn } from '@/lib/utils';
 
@@ -52,7 +53,11 @@ export default function BannerArea() {
   useEffect(() => {
     load();
     const t = setInterval(load, 5 * 60 * 1000);
-    return () => clearInterval(t);
+    window.addEventListener(BILLING_CHANGED, load);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener(BILLING_CHANGED, load);
+    };
   }, [load]);
 
   // A payment changes the banners: reload when leaving the billing page.
