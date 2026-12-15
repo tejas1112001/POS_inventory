@@ -375,9 +375,9 @@ func TestPartnerProgram(t *testing.T) {
 	require.EqualValues(t, 2, r.Body["leads"])
 	require.EqualValues(t, 1, r.Body["converted"])
 	money := r.Body["money"].(map[string]any)
-	// ₹2,999 without GST is ₹2,541.52 → 20% = ₹508.30; ₹499 → ₹84.57 each.
-	require.EqualValues(t, 50830+8457+8457, money["earned"])
-	require.EqualValues(t, 50830+8457+8457, money["onHold"], "all three are in the 30-day hold")
+	// 20% of the full payment: ₹2,999 → ₹599.80; ₹499 → ₹99.80 each.
+	require.EqualValues(t, 59980+9980+9980, money["earned"])
+	require.EqualValues(t, 59980+9980+9980, money["onHold"], "all three are in the 30-day hold")
 	require.EqualValues(t, 0, money["paid"])
 	require.EqualValues(t, 50000, r.Body["minPayout"])
 	require.EqualValues(t, 0, r.Body["customers"], "no payment is past its hold yet")
@@ -393,7 +393,7 @@ func TestPartnerProgram(t *testing.T) {
 	byNo := map[int]int64{}
 	for _, c := range r.List {
 		require.Equal(t, "Bronze", c["tier"])
-		require.EqualValues(t, 1800, c["gstBp"])
+		require.EqualValues(t, 0, c["gstBp"])
 		byNo[int(c["paymentNo"].(float64))] = int64(c["id"].(float64))
 	}
 	c1, c2, c3 := byNo[1], byNo[2], byNo[3]
@@ -415,11 +415,11 @@ func TestPartnerProgram(t *testing.T) {
 	require.Error(t, err, "another partner's commission")
 	_, err = e.svc.CreatePayout(ctx, e.admin, partners.PayoutInput{PartnerID: pid, CommissionIDs: []int64{c2}, Method: "upi", Reference: "UTR123",
 		PaidOn: time.Now().Format(time.DateOnly)}, partners.Meta{})
-	require.ErrorContains(t, err, "at least ₹500.00", "₹84.57 is below the minimum")
+	require.ErrorContains(t, err, "at least ₹500.00", "₹99.80 is below the minimum")
 	payout, err := e.svc.CreatePayout(ctx, e.admin, partners.PayoutInput{PartnerID: pid, CommissionIDs: []int64{c1}, Method: "upi", Reference: "UTR123",
 		PaidOn: time.Now().Format(time.DateOnly)}, partners.Meta{})
 	require.NoError(t, err)
-	require.EqualValues(t, 50830, payout.AmountMinor)
+	require.EqualValues(t, 59980, payout.AmountMinor)
 	require.Error(t, e.svc.CancelCommission(ctx, e.admin, c1, "mistake", partners.Meta{}), "paid commissions stay")
 
 	// ---- refunds
@@ -427,10 +427,10 @@ func TestPartnerProgram(t *testing.T) {
 	require.Error(t, err, "more than was paid")
 	rr, err := e.svc.RecordRefund(ctx, e.admin, c1, partners.RefundInput{AmountMinor: 299900, Note: "Shop asked for a refund"}, partners.Meta{})
 	require.NoError(t, err)
-	require.Equal(t, partners.RefundResult{Status: "paid", AmountMinor: 50830, Recover: 50830}, rr, "paid: taken from the next payout")
+	require.Equal(t, partners.RefundResult{Status: "paid", AmountMinor: 59980, Recover: 59980}, rr, "paid: taken from the next payout")
 	rr, err = e.svc.RecordRefund(ctx, e.admin, c2, partners.RefundInput{AmountMinor: 24950, Note: "Half refunded"}, partners.Meta{})
 	require.NoError(t, err)
-	require.Equal(t, partners.RefundResult{Status: "approved", AmountMinor: 4228}, rr, "unpaid: lowered")
+	require.Equal(t, partners.RefundResult{Status: "approved", AmountMinor: 4990}, rr, "unpaid: lowered")
 	rr, err = e.svc.RecordRefund(ctx, e.admin, c3, partners.RefundInput{AmountMinor: 49900, Note: "Plan cancelled"}, partners.Meta{})
 	require.NoError(t, err)
 	require.Equal(t, "cancelled", rr.Status, "refunded in full before payout")
@@ -443,10 +443,10 @@ func TestPartnerProgram(t *testing.T) {
 
 	r = e.do("GET", "/dashboard", nil, sess, false)
 	money = r.Body["money"].(map[string]any)
-	require.EqualValues(t, 50830+4228, money["earned"])
-	require.EqualValues(t, 4228, money["approved"])
-	require.EqualValues(t, 50830, money["paid"])
-	require.EqualValues(t, 50830, money["deductions"])
+	require.EqualValues(t, 59980+4990, money["earned"])
+	require.EqualValues(t, 4990, money["approved"])
+	require.EqualValues(t, 59980, money["paid"])
+	require.EqualValues(t, 59980, money["deductions"])
 	require.EqualValues(t, 0, r.Body["customers"], "the one unrefunded payment is still in its hold")
 	e.later(65 * 24 * time.Hour) // the session would have ended by then: ask the service
 	dash, err := e.svc.Dashboard(ctx, partners.Principal{PartnerID: pid})
@@ -462,8 +462,8 @@ func TestPartnerProgram(t *testing.T) {
 	rep, err := e.svc.Report(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 2, rep.Applications["approved"])
-	require.EqualValues(t, 50830, rep.Money.Paid)
-	require.EqualValues(t, 50830, rep.Money.Deductions)
+	require.EqualValues(t, 59980, rep.Money.Paid)
+	require.EqualValues(t, 59980, rep.Money.Deductions)
 
 	// ---- lead updates by the console
 	_, err = e.svc.UpdateLead(ctx, e.admin, leadID, partners.LeadPatch{Status: ptr("lost")}, partners.Meta{})

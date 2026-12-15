@@ -27,7 +27,7 @@ People outside the company (agents, accountants, IT dealers, distributors) refer
    - A payment with no commission yet is judged by the rule in force when the job runs. So a new partner rule, or a new default, also applies to payments the old rule did not pay for.
    - A cancelled subscription stops its invoices, so its commissions stop too.
 9. **Hold.** Each commission has `hold_until` = the payment time + the rule's hold days (30). It cannot be approved before then, so refunds are known first.
-10. **Refunds.** Billing does not record refunds yet. After refunding a shop with the payment provider, staff record the refund on the commission (Partners › Commissions › Refund, with step-up), as the amount the shop got back with GST and a reason the partner sees.
+10. **Refunds.** Billing does not record refunds yet. After refunding a shop with the payment provider, staff record the refund on the commission (Partners › Commissions › Refund, with step-up), as the amount the shop got back and a reason the partner sees.
     - A pending or approved commission is lowered to the rule's share of what is left, or cancelled ("Refunded: …") when nothing is left.
     - A paid commission keeps its amount. The difference goes into `partner_adjustments` and is taken from the partner's next payout.
 11. **Pay.** Staff approve commissions past their hold, then record a payout (UPI, bank transfer, cheque, cash, or other; a reference is required) that covers approved commissions of one partner. Those commissions become `paid`, and the partner's open refund recoveries are deducted (`deducted_minor`). **The amount paid must be at least ₹500**; smaller balances wait. A pending or approved commission can be cancelled with a reason, and the partner sees the reason.
@@ -43,14 +43,14 @@ The migration seeds one default rule with the **launch terms** (owner, 2026-12-1
 | Gold | 30% | 25 successful customers |
 
 - Paid on every subscription payment of a referred shop for **12 months** from its first payment after the referral. A yearly plan's one payment earns once.
-- Worked out on the payment **without 18% GST**: plan prices include GST, so the base is the amount paid ÷ 1.18, rounded down to the paisa. For example, ₹499 → ₹422.88 → Bronze ₹84.57.
+- Worked out on the **full payment**: plan prices do not include GST (owner, 2026-12-15; migration 00022 changed the rule from 18%). For example, ₹499 → Bronze ₹99.80.
 - **Successful customer:** a referred shop with a commission that is not cancelled, is past its hold and was not refunded in full. The tier is set by the count **when each payment is made**. A higher tier applies to the next payments of all the partner's shops; refunds can bring the count down again.
 - **30-day hold** before approval; **₹500 minimum payout**; **30-day referral tracking period** (section 1).
 - The public page (`landing/src/content/partners.js`) states these terms. Keep it in step if the default rule changes.
 
 Rule options:
 
-- A rule is a **fixed amount** or a **percentage** of the payment without GST (the rule's GST rate, 0 to 28%; 0 when prices exclude GST). A percentage rule can have **2 to 5 tiers**: names, the successful customers each needs (the first at 0), and rates. It pays on the **first payment**, the **first N payments** (2 to 120), **every payment**, or **payments in the first N months** (1 to 60) of a referred shop, after a **hold** of 0 to 180 days.
+- A rule is a **fixed amount** or a **percentage** of the payment, less the rule's GST rate (0 to 28%; 0 by default, because MintoBill does not charge GST). A percentage rule can have **2 to 5 tiers**: names, the successful customers each needs (the first at 0), and rates. It pays on the **first payment**, the **first N payments** (2 to 120), **every payment**, or **payments in the first N months** (1 to 60) of a referred shop, after a **hold** of 0 to 180 days.
 - One rule can be the **default**. A partner can be given their own rule, which then applies instead of the default.
 - A rule's terms never change after it is created. To change rates, make a new rule and make it the default. Existing commissions keep the rule they were made with.
 - Suspended partners earn nothing while suspended. Payments made in that time are picked up if they are reactivated.

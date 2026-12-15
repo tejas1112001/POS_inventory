@@ -1,21 +1,23 @@
-import { Mail, MapPin, MessageCircle, MonitorPlay, PhoneCall, Rocket } from 'lucide-react';
+import { Headset, Mail, MapPin, MessageCircle, MonitorPlay, PhoneCall, Rocket } from 'lucide-react';
 import { contact, demoChecklist } from '@/content/site';
 import { usePageMeta } from '@/lib/usePageMeta';
 import { PageHero } from '@/components/layout/PageHero';
 import { CheckList } from '@/components/ui/CheckList';
 import { Container } from '@/components/ui/Heading';
 import { IconTile } from '@/components/ui/IconTile';
+import { InstagramLink } from '@/components/ui/InstagramLink';
 import { DemoForm } from '@/sections/contact/DemoForm';
 import { FindShop } from '@/sections/contact/FindShop';
 
 const cards = [
   { icon: MessageCircle, tone: 'ok', label: 'Call or WhatsApp', value: contact.phone },
   { icon: Mail, tone: 'brand', label: 'Email', value: contact.email },
+  { icon: Headset, tone: 'ok', label: 'Support', value: contact.support },
   { icon: MapPin, tone: 'warn', label: 'Based in', value: contact.city },
 ];
 
 const next = [
-  { icon: PhoneCall, t: 'We call you', d: `Within ${contact.callbackHours} working hours, to fix a time that suits you.` },
+  { icon: PhoneCall, t: 'We call you', d: `We aim to call you ${contact.callback} to fix a time that suits you.` },
   { icon: MonitorPlay, t: 'Live demo', d: 'We bill a few of your own products and answer your questions.' },
   { icon: Rocket, t: 'Your shop goes live', d: 'We create your shop, import your products and start your 14-day trial.' },
 ];
@@ -28,7 +30,7 @@ export default function Contact() {
       <PageHero title="Talk to the MintoBill team" lead="Book a free demo, give us a call, or find the login page for your shop." />
 
       <Container as="section" aria-label="Ways to reach us" className="pt-16 pb-6">
-        <ul className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-4">
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {cards.map((c) => (
             <li key={c.label} className="flex items-center gap-3.5 rounded-[20px] border border-line bg-white p-6">
               <IconTile icon={c.icon} tone={c.tone} className="size-[46px]" />
@@ -39,6 +41,10 @@ export default function Contact() {
             </li>
           ))}
         </ul>
+        <p className="mt-4 flex flex-wrap items-center gap-x-2.5 text-[15px] text-body">
+          Follow us on Instagram
+          <InstagramLink className="font-semibold text-brand-strong hover:text-brand" />
+        </p>
       </Container>
 
       <Container className="flex flex-wrap items-start gap-6 pt-6 pb-14">

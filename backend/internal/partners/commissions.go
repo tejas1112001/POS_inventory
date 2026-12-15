@@ -100,7 +100,7 @@ func ruleFor(ctx context.Context, tx tenancy.PlatformTx, partnerID int64) (*Rule
 // Rule defaults.
 const (
 	DefaultHoldDays = 30
-	DefaultGSTBP    = 1800 // subscription prices include 18% GST
+	DefaultGSTBP    = 0 // subscription prices do not include GST
 	maxTiers        = 5
 )
 
@@ -476,7 +476,7 @@ func (s *Service) SyncCommissions(ctx context.Context) (SyncResult, error) {
 
 // RefundInput records money the shop got back on a commission's payment.
 type RefundInput struct {
-	AmountMinor int64  `json:"amountMinor"` // refunded to the shop, GST included
+	AmountMinor int64  `json:"amountMinor"` // refunded to the shop, any GST included
 	Note        string `json:"note"`        // shown to the partner
 }
 

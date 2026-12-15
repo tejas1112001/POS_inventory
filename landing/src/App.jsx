@@ -8,6 +8,8 @@ const Features = lazy(() => import('@/pages/Features'));
 const Industries = lazy(() => import('@/pages/Industries'));
 const Pricing = lazy(() => import('@/pages/Pricing'));
 const Contact = lazy(() => import('@/pages/Contact'));
+const Terms = lazy(() => import('@/pages/Terms'));
+const Privacy = lazy(() => import('@/pages/Privacy'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
 const Partners = lazy(() => import('@/pages/Partners'));
 const PartnerApply = lazy(() => import('@/pages/PartnerApply'));
@@ -25,6 +27,8 @@ export default function App() {
         <Route path="industries" element={<Industries />} />
         <Route path="pricing" element={<Pricing />} />
         <Route path="contact" element={<Contact />} />
+        <Route path="terms" element={<Terms />} />
+        <Route path="privacy" element={<Privacy />} />
         <Route path="partners" element={<Partners />} />
         <Route path="partners/apply" element={<PartnerApply />} />
         <Route path="partners/login" element={<PartnerLogin />} />

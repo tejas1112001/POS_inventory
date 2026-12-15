@@ -3,8 +3,8 @@
 // Category keys match backend/internal/partners (Categories) and the
 // console's lib/partners.js.
 // The commission terms below (commissionTiers, commissionTerms, FAQs)
-// match the default rule seeded in backend migration 00018 (launch terms,
-// 2026-12-12). If the team changes the default rule in the console, change
+// match the default rule seeded in backend migration 00018 and changed in
+// 00022 (launch terms, 2026-12-12; no GST deduction, 2026-12-15). If the team changes the default rule in the console, change
 // them here too. Each partner sees the rule that applies to them in the
 // dashboard.
 
@@ -197,7 +197,7 @@ export const commissionTiers = [
 
 export const commissionTerms = [
   'Earned on every subscription payment of a shop you referred, for its first 12 months.',
-  'Worked out on the payment without GST.',
+  'Worked out on the full amount the shop pays.',
   'When you move up a level, the new rate applies to the next payments of all your shops.',
   'Each commission is held for 30 days in case of a refund, then checked and paid.',
   'Paid by UPI or bank transfer once your approved commissions reach ₹500. Smaller amounts carry over.',
@@ -224,7 +224,7 @@ export const partnerSteps = [
 export const partnerFaqs = [
   ['Who can become a partner?', 'Anyone who knows shop owners: marketing agencies, freelancers, accountants and tax consultants, IT and computer dealers, distributors, and people with a strong local network.'],
   ['Does it cost anything to join?', 'No. Applying and being a partner is free.'],
-  ['How much can I earn?', 'You start at Bronze: 20% of every subscription payment of each shop you refer, for its first 12 months. After 10 successful customers you move to Silver (25%), and after 25 to Gold (30%). The commission is worked out on the payment without GST. Your rate is always shown in your dashboard.'],
+  ['How much can I earn?', 'You start at Bronze: 20% of every subscription payment of each shop you refer, for its first 12 months. After 10 successful customers you move to Silver (25%), and after 25 to Gold (30%). The commission is worked out on the full amount the shop pays. Your rate is always shown in your dashboard.'],
   ['What is a successful customer?', 'A shop you referred that paid for its subscription, where the payment passed the 30-day refund hold and was not refunded in full.'],
   ['When is a commission earned?', 'Only after a shop you referred pays for its subscription and the payment is verified. Free trials do not earn a commission.'],
   ['How long does a referral count?', 'Your referral link is remembered for 30 days after a visit. A business you add must start its MintoBill shop within 30 days, or the referral expires and the business can be referred again.'],

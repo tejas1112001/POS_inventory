@@ -358,7 +358,7 @@ func TestStaffLogin(t *testing.T) {
 func TestPagesAndSEOFiles(t *testing.T) {
 	hs := newSite(t, nil)
 	titles := map[string]string{}
-	for _, p := range []string{"/find-my-shop", "/contact", "/terms", "/privacy", "/login"} {
+	for _, p := range []string{"/find-my-shop", "/contact", "/login"} {
 		rec := hs.get(t, p)
 		require.Equal(t, http.StatusOK, rec.Code, p)
 		body := rec.Body.String()
@@ -384,7 +384,7 @@ func TestPagesAndSEOFiles(t *testing.T) {
 		}
 	}
 	for _, p := range []string{"/terms", "/privacy"} {
-		require.Contains(t, hs.get(t, p).Body.String(), "Placeholder text.", "legal pages are marked as placeholders")
+		require.Equal(t, http.StatusServiceUnavailable, hs.get(t, p).Code, "%s is a page of the React site", p)
 	}
 
 	require.Contains(t, hs.get(t, hs.site.cssPath).Header().Get("Cache-Control"), "immutable")
@@ -432,7 +432,7 @@ func spaSite(t *testing.T) *harness {
 
 func TestLandingSPA(t *testing.T) {
 	hs := spaSite(t)
-	for _, p := range []string{"/", "/features", "/industries", "/pricing", "/contact"} {
+	for _, p := range []string{"/", "/features", "/industries", "/pricing", "/contact", "/terms", "/privacy"} {
 		rec := hs.get(t, p)
 		require.Equal(t, http.StatusOK, rec.Code, p)
 		require.Contains(t, rec.Body.String(), "react-landing", p)
@@ -446,7 +446,7 @@ func TestLandingSPA(t *testing.T) {
 	require.Equal(t, http.StatusOK, hs.get(t, hs.site.cssPath).Code, "the Go stylesheet still wins over /assets/*")
 	require.Contains(t, hs.get(t, "/favicon.svg").Body.String(), "react-icon")
 
-	for _, p := range []string{"/terms", "/privacy", "/login", "/find-my-shop", "/contact/sent"} {
+	for _, p := range []string{"/login", "/find-my-shop", "/contact/sent"} {
 		rec := hs.get(t, p)
 		require.Equal(t, http.StatusOK, rec.Code, p)
 		require.NotContains(t, rec.Body.String(), "react-landing", "%s stays a Go page", p)
@@ -457,7 +457,7 @@ func TestLandingSPA(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, hs.get(t, "/assets/missing.js").Code)
 
 	sm := hs.get(t, "/sitemap.xml").Body.String()
-	for _, p := range []string{"/features", "/industries", "/pricing", "/contact"} {
+	for _, p := range []string{"/features", "/industries", "/pricing", "/contact", "/terms", "/privacy"} {
 		require.Contains(t, sm, "<loc>https://pos.test"+p+"</loc>")
 	}
 }

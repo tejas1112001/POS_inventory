@@ -37,7 +37,9 @@ export const contact = {
   phone: '9673030057',
   email: 'info@mintobill.com',
   city: 'Pune, Maharashtra',
-  callbackHours: '[X]',
+  support: '24/7, Monday to Sunday',
+  callback: 'within 4 working hours',
+  instagram: { url: 'https://www.instagram.com/minto_bill/', handle: '@minto_bill' },
 };
 
 export const nav = [
@@ -115,7 +117,7 @@ export const tools = {
   clothing: {
     label: 'Size and colour',
     icon: Grid3x3,
-    ready: false,
+    ready: true,
     lead: 'One style can come in many sizes and colours. See the stock of each combination at a glance.',
     pains: ['Stock of each size and colour is a guess.', 'Customers come back to exchange a size.', 'Price tags are written by hand.'],
     wins: ['Size and colour grid for every style', 'Barcode labels and scanning', 'Exchanges and store credit', 'Your own return rules'],
@@ -124,7 +126,7 @@ export const tools = {
   footwear: {
     label: 'Size runs',
     icon: Ruler,
-    ready: false,
+    ready: true,
     lead: 'Popular sizes sell out first. See the stock of every size, for every product, on one screen.',
     pains: ['The popular size runs out while others sit on the shelf.', 'The wrong size is given at the counter.', 'Suppliers send part of an order.'],
     wins: ['Stock by size for each product', 'Scan the box to bill the right size', 'Receive purchases in parts', 'Stock counts'],
@@ -133,12 +135,12 @@ export const tools = {
   pharmacy: {
     label: 'Batch and expiry',
     icon: CalendarClock,
-    ready: false,
+    ready: true,
     lead: 'For anything with an expiry date. The batch that expires first is sold first, and expired stock is blocked at the counter.',
     pains: ['Expired stock found on the shelf.', 'Batches are hard to track.', 'Nobody knows what expires next month.'],
     wins: ['Batch and expiry on every purchase', 'Batch with the earliest expiry sold first', 'Expired batches blocked at the counter', 'Expiry alerts'],
     usedBy: ['Pharmacy', 'Grocery and kirana', 'Cosmetics and beauty', 'Bakery and sweets', 'Pet supplies'],
-    note: 'For pharmacies: MRP checks, prescriptions and the scheduled-drug register are not part of the first release.',
+    note: 'For pharmacies: every bill is checked against MRP. Prescriptions and the scheduled-drug register are not part of MintoBill yet.',
   },
 };
 
@@ -221,7 +223,7 @@ export const faqs = [
   ['Does MintoBill take card or UPI payments?', 'No. You take payment the way you do today, and MintoBill records how the customer paid so your totals match.'],
   ['Is my shop data private?', 'Yes. Each shop has its own separate data space. Your staff see only what their role allows.'],
   ['Can customers order online?', 'Not yet. Your online catalogue shows your products and prices, but customers cannot order or pay online.'],
-  ['What if I stop paying?', 'Your shop becomes read-only. Nothing is deleted without a warning, and you can still export your data.'],
+  ['What if I stop paying?', 'If your trial ends without a plan, or your paid period ends after you cancel, your shop becomes read-only: you can still see and export your data. If a renewal payment fails, you have 7 days to pay before the shop is suspended and staff cannot sign in. We always email you before we delete anything.'],
 ];
 
 /* ------------------------------------------------------------- contact */

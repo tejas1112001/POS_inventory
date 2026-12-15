@@ -340,7 +340,7 @@ function Commissions({ rows }) {
             <div className="mt-2"><CommissionStatus c={c} /></div>
             <dl className="mt-3 grid gap-1.5 border-t border-line pt-3 text-sm">
               <CardRow label={`Payment #${c.paymentNo}`}>{rupees(c.grossMinor)}</CardRow>
-              <CardRow label="Without GST">{rupees(c.baseMinor)}</CardRow>
+              {c.gstBp > 0 && <CardRow label="Without GST">{rupees(c.baseMinor)}</CardRow>}
               {c.refundedMinor > 0 && <CardRow label="Refunded">{rupees(c.refundedMinor)}</CardRow>}
               <CardRow label="Rate">{rate(c)}{c.tier && ` · ${c.tier}`}</CardRow>
               <CardRow label="Added">{day(c.createdAt)}</CardRow>
@@ -354,7 +354,7 @@ function Commissions({ rows }) {
             <td className="px-4 py-3 font-semibold text-ink">{c.businessName}</td>
             <td className="px-4 py-3 text-body">
               #{c.paymentNo} · {rupees(c.grossMinor)}
-              <p className="text-[13px] text-muted">{rupees(c.baseMinor)} without GST</p>
+              {c.gstBp > 0 && <p className="text-[13px] text-muted">{rupees(c.baseMinor)} without GST</p>}
               {c.refundedMinor > 0 && <p className="text-[13px] text-muted">{rupees(c.refundedMinor)} refunded</p>}
             </td>
             <td className="px-4 py-3 text-body">

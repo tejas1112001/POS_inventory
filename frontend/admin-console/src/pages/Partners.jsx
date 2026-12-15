@@ -249,7 +249,7 @@ export function CommissionsTable({ rows, loading, selected, onToggle, onCancel, 
         { key: 'payment', label: 'Payment', className: 'nowrap', render: (r) => (
           <>
             #{r.paymentNo} · {money(r.grossMinor, r.currency)}
-            <div className="muted small">{money(r.baseMinor, r.currency)} without GST</div>
+            {r.gstBp > 0 && <div className="muted small">{money(r.baseMinor, r.currency)} without GST</div>}
             {r.refundedMinor > 0 && <div className="muted small">Refunded {money(r.refundedMinor, r.currency)}</div>}
           </>
         ) },
@@ -453,7 +453,7 @@ function Commissions({ canPay }) {
       {refund && (
         <ActionDialog
           title="Record a refund"
-          intro={`${refund.businessName}, payment #${refund.paymentNo}: ${money(refund.grossMinor, refund.currency)} paid${refund.refundedMinor ? `, ${money(refund.refundedMinor, refund.currency)} refunded already` : ''}. Enter what the shop got back, GST included. The partner sees the reason.`}
+          intro={`${refund.businessName}, payment #${refund.paymentNo}: ${money(refund.grossMinor, refund.currency)} paid${refund.refundedMinor ? `, ${money(refund.refundedMinor, refund.currency)} refunded already` : ''}. Enter what the shop got back. The partner sees the reason.`}
           fields={[
             { key: 'amount', label: 'Amount refunded (₹)', type: 'number', required: true, min: 0, initial: String((refund.grossMinor - refund.refundedMinor) / 100) },
             { key: 'note', label: 'Reason', type: 'textarea', required: true, maxLength: 300 },
@@ -526,7 +526,7 @@ const blankTier = (name, minCustomers, percent) => ({ name, minCustomers: String
 function RuleDialog({ onClose, onDone }) {
   const withStepUp = useStepUp();
   const [v, setV] = useState({
-    name: '', kind: 'percent', amount: '20', tiered: true, payments: 'months', maxPayments: '3', months: '12', holdDays: '30', gst: '18',
+    name: '', kind: 'percent', amount: '20', tiered: true, payments: 'months', maxPayments: '3', months: '12', holdDays: '30', gst: '0',
     isDefault: false, note: '',
   });
   const [tiers, setTiers] = useState([blankTier('Bronze', 0, 20), blankTier('Silver', 10, 25), blankTier('Gold', 25, 30)]);
@@ -609,7 +609,7 @@ function RuleDialog({ onClose, onDone }) {
         </div>
         <div className="grid-2">
           <TextInput label="GST included in payments (%)" type="number" min={0} max={28} value={v.gst} onChange={set('gst')} error={errors.gstBp}
-            hint="The percentage is worked out on the payment without this GST. 0 if prices exclude GST." />
+            hint="The percentage is worked out on the payment without this GST. Keep 0 while MintoBill does not charge GST." />
           <TextInput label="Refund hold (days)" type="number" min={0} max={180} value={v.holdDays} onChange={set('holdDays')} error={errors.holdDays}
             hint="A commission can be approved only this long after the payment." />
         </div>

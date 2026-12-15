@@ -67,8 +67,8 @@ func TestCommissionFor(t *testing.T) {
 
 func TestLaunchTerms(t *testing.T) {
 	// Bronze 20%, Silver 25% from 10 customers, Gold 30% from 25; 12 months;
-	// prices include 18% GST.
-	r := Rule{Kind: "percent", PercentBP: ptr(2000), Payments: "months", Months: ptr(12), GSTBP: 1800,
+	// worked out on the full payment (no GST in the prices).
+	r := Rule{Kind: "percent", PercentBP: ptr(2000), Payments: "months", Months: ptr(12), GSTBP: DefaultGSTBP,
 		Tiers: []Tier{{"Bronze", 0, 2000}, {"Silver", 10, 2500}, {"Gold", 25, 3000}}}
 	first := time.Date(2027, 1, 15, 10, 0, 0, 0, time.UTC)
 	at := func(months, customers int) Payment {
@@ -76,21 +76,24 @@ func TestLaunchTerms(t *testing.T) {
 	}
 
 	e := CommissionFor(r, at(0, 0))
-	require.Equal(t, int64(42288), e.Base, "₹499 without 18% GST is ₹422.88")
-	require.Equal(t, int64(8457), e.Amount, "20% of ₹422.88")
+	require.Equal(t, int64(49900), e.Base, "no GST is taken off")
+	require.Equal(t, int64(9980), e.Amount, "20% of ₹499")
 	require.Equal(t, "Bronze", e.Tier)
 	require.Equal(t, 2000, *e.PercentBP)
 
 	require.Equal(t, "Bronze", CommissionFor(r, at(1, 9)).Tier)
 	require.Equal(t, "Silver", CommissionFor(r, at(1, 10)).Tier)
-	require.Equal(t, int64(10572), CommissionFor(r, at(1, 10)).Amount, "25%")
+	require.Equal(t, int64(12475), CommissionFor(r, at(1, 10)).Amount, "25%")
 	require.Equal(t, "Gold", CommissionFor(r, at(1, 25)).Tier)
-	require.Equal(t, int64(12686), CommissionFor(r, at(1, 40)).Amount, "30%")
+	require.Equal(t, int64(14970), CommissionFor(r, at(1, 40)).Amount, "30%")
 
 	require.Positive(t, CommissionFor(r, at(11, 0)).Amount, "month 12 still earns")
 	require.Zero(t, CommissionFor(r, at(12, 0)).Amount, "12 months after the first payment: no more")
 	yearly := Payment{No: 1, PaidMinor: 599900, PaidAt: first, FirstPaid: first}
-	require.Equal(t, int64(101677), CommissionFor(r, yearly).Amount, "a yearly payment earns once, on ₹5,083.89")
+	require.Equal(t, int64(119980), CommissionFor(r, yearly).Amount, "a yearly payment earns once, on ₹5,999")
+	withGST := r
+	withGST.GSTBP = 1800
+	require.Equal(t, int64(8457), CommissionFor(withGST, at(0, 0)).Amount, "a rule can still take GST off: 20% of ₹422.88")
 	require.Zero(t, CommissionFor(r, Payment{No: 1, PaidMinor: 49900, PaidAt: first}).Amount, "no first payment known")
 
 	require.Equal(t, "Silver", r.NextTier(3).Name)
