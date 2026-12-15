@@ -208,7 +208,7 @@ func cleanCategories(in []string) ([]string, bool) {
 // commission run sees it.
 type Payment struct {
 	No        int       // its place among the shop's paid invoices (1 = the first)
-	PaidMinor int64     // amount paid, GST included
+	PaidMinor int64     // amount paid, any GST included
 	PaidAt    time.Time // when it was paid
 	FirstPaid time.Time // the shop's first payment after the referral
 	Customers int       // the partner's successful customers when it was paid
@@ -217,7 +217,7 @@ type Payment struct {
 // Earning is what one payment earns under a rule.
 type Earning struct {
 	Amount    int64  // 0: the rule does not pay for this payment
-	Base      int64  // the payment without GST
+	Base      int64  // the payment without the rule's GST (all of it at rate 0)
 	PercentBP *int   // the rate used (percentage rules)
 	Tier      string // the tier used ("" without tiers)
 }

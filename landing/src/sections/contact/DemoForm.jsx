@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { CircleAlert, CircleCheck, LoaderCircle, Send } from 'lucide-react';
-import { bizTypes } from '@/content/site';
+import { bizTypes, contact } from '@/content/site';
 import { countries, defaultCountry } from '@/content/countries';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/Button';
@@ -189,7 +189,7 @@ export function DemoForm() {
           <CircleCheck className="size-5 shrink-0" aria-hidden="true" />
           Thank you, {sent.name}. Your demo request is booked.
         </p>
-        <p className="mt-2 mb-4 text-[15px]">We will call you soon to fix a time that suits you.</p>
+        <p className="mt-2 mb-4 text-[15px]">We aim to call you {contact.callback} to fix a time that suits you.</p>
         <Button
           variant="outline"
           className="border-emerald-300 text-ok-strong"
@@ -314,7 +314,6 @@ export function DemoForm() {
 
       <p className="mt-[22px] text-sm leading-relaxed text-muted">
         We use these details only to contact you about your demo. Read our{' '}
-        {/* The privacy page is served by the platform (backend/internal/landing). */}
         <a href="/privacy" target="_blank" rel="noopener" className="font-semibold text-brand-strong underline underline-offset-2 hover:text-brand">
           Privacy Policy
         </a>

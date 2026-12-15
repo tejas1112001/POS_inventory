@@ -7,7 +7,7 @@ import (
 )
 
 // sitemapPaths are the indexable pages.
-var sitemapPaths = []string{"/", "/find-my-shop", "/contact", "/terms", "/privacy"}
+var sitemapPaths = []string{"/", "/find-my-shop", "/contact"}
 
 // spaSitemapPaths are the indexable pages while the React site is served.
 var spaSitemapPaths = []string{"/", "/features", "/industries", "/pricing", "/contact", "/partners", "/partners/apply", "/find-my-shop", "/terms", "/privacy"}

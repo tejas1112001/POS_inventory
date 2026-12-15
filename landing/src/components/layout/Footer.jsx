@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { BASE_DOMAIN } from '@/lib/config';
 import { Container } from '@/components/ui/Heading';
+import { InstagramLink } from '@/components/ui/InstagramLink';
 import { LogoImage } from '@/components/ui/Logo';
 
 const columns = [
@@ -24,8 +25,8 @@ const columns = [
   {
     title: 'Legal',
     links: [
-      { href: '/terms', label: 'Terms of service' },
-      { href: '/privacy', label: 'Privacy policy' },
+      { to: '/terms', label: 'Terms & Conditions' },
+      { to: '/privacy', label: 'Privacy Policy' },
     ],
   },
 ];
@@ -39,6 +40,7 @@ export function Footer() {
         <div className="max-w-[360px] flex-[1_1_280px]">
           <LogoImage className="h-8" />
           <p className="mt-3.5 text-[15px] leading-relaxed">Billing, stock and GST for Indian shops. Made in Pune.</p>
+          <InstagramLink className="mt-2 text-slate-400 hover:text-white" />
         </div>
 
         <nav aria-label="Footer" className="grid w-full grid-cols-3 gap-4 sm:flex sm:w-auto sm:flex-wrap sm:gap-12">
@@ -48,16 +50,9 @@ export function Footer() {
               <ul>
                 {c.links.map((l) => (
                   <li key={l.label}>
-                    {l.to ? (
-                      <Link to={l.to} className={linkCls}>
-                        {l.label}
-                      </Link>
-                    ) : (
-                      // Terms and privacy are served by the platform (backend/internal/landing).
-                      <a href={l.href} className={linkCls}>
-                        {l.label}
-                      </a>
-                    )}
+                    <Link to={l.to} className={linkCls}>
+                      {l.label}
+                    </Link>
                   </li>
                 ))}
               </ul>

@@ -960,8 +960,8 @@ type Commission struct {
 	PercentBP     *int       `json:"percentBp"`
 	Tier          *string    `json:"tier"`
 	GSTBP         int        `json:"gstBp"`
-	GrossMinor    int64      `json:"grossMinor"`    // the payment, GST included
-	BaseMinor     int64      `json:"baseMinor"`     // the payment without GST
+	GrossMinor    int64      `json:"grossMinor"`    // the payment, any GST included
+	BaseMinor     int64      `json:"baseMinor"`     // the payment without the rule's GST (all of it at rate 0)
 	RefundedMinor int64      `json:"refundedMinor"` // refunded to the shop
 	AmountMinor   int64      `json:"amountMinor"`
 	HoldUntil     time.Time  `json:"holdUntil"`

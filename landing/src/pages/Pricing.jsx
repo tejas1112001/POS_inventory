@@ -14,7 +14,7 @@ const timeline = [
   { when: 'Day 1', icon: Rocket, t: 'We set up your shop', d: 'Your shop address, logins and products are ready.', text: 'text-brand-bright', border: 'border-brand-bright' },
   { when: 'Day 1 to 14', icon: CalendarRange, t: 'Use everything free', d: 'All features, with your real products and staff.', text: 'text-brand-bright', border: 'border-brand-bright' },
   { when: 'Day 14', icon: BadgeCheck, t: 'Pick a plan', d: 'Choose the plan that fits and keep billing.', text: 'text-ok', border: 'border-ok' },
-  { when: 'Need more time?', icon: Clock, t: '7 extra days', d: 'After that the shop turns read-only. You can still see and export your data.', text: 'text-amber-400', border: 'border-amber-400' },
+  { when: 'No plan yet?', icon: Clock, t: 'Your shop turns read-only', d: 'You can still see and export your data. Pick a plan within 30 days to start billing again.', text: 'text-amber-400', border: 'border-amber-400' },
 ];
 
 const h2 = 'text-[28px] font-extrabold tracking-[-0.03em] text-ink sm:text-[32px]';
@@ -154,6 +154,7 @@ export default function Pricing() {
             <PlanCard key={p.name} plan={p} yearly={yearly} />
           ))}
         </div>
+        <p className="mt-5 text-center text-[15px] text-body">The price shown is the final amount you pay. No extra charges are added at payment.</p>
       </Container>
 
       <CompareTable />

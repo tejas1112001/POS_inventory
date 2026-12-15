@@ -1,9 +1,10 @@
 // Package landing serves the public website on the main address
-// (<BASE_DOMAIN>, TENANCY §7.1). The home, features, industries, pricing
-// and contact pages are the React marketing site (landing/ build, Deps.SPA).
+// (<BASE_DOMAIN>, TENANCY §7.1). The home, features, industries, pricing,
+// contact, terms and privacy pages are the React marketing site (landing/
+// build, Deps.SPA).
 // The rest is server-rendered HTML and one CSS file, no JavaScript, under
 // the strict CSP: staff sign-in, "Find my shop" (the same reply whatever
-// the email), contact form replies, terms and privacy. There is no sign-up.
+// the email) and contact form replies. There is no sign-up.
 package landing
 
 import (
@@ -89,8 +90,8 @@ type Deps struct {
 	Referral func(ctx context.Context, r Referral) error
 	// SPA is the React marketing site (landing/ build, docs/LANDING_DEPLOYMENT.md).
 	// When set it serves the pages in spaPages and /assets/*, and the Go
-	// templates keep the other pages (terms, privacy, login, find my shop,
-	// form replies). Nil (no build deployed): the home page says the
+	// templates keep the other pages (login, find my shop, form replies).
+	// Nil (no build deployed): the home, terms and privacy pages say the
 	// website is not available, and the Go contact page is served.
 	SPA *httpx.SPA
 	Now func() time.Time // tests
@@ -120,14 +121,14 @@ type Site struct {
 
 // spaPages are the routes of the React marketing site (landing/src/App.jsx).
 // Any other path the Go site does not own is a real 404.
-var spaPages = []string{"/", "/features", "/industries", "/pricing", "/contact", "/partners", "/partners/*"}
+var spaPages = []string{"/", "/features", "/industries", "/pricing", "/contact", "/terms", "/privacy", "/partners", "/partners/*"}
 
 // Referral is a delivered demo request that carried a partner code.
 type Referral struct {
 	Code, Name, Business, Phone, Email, Message string
 }
 
-var pageNames = []string{"find", "find_sent", "contact", "contact_sent", "login", "terms", "privacy", "error"}
+var pageNames = []string{"find", "find_sent", "contact", "contact_sent", "login", "error"}
 
 // New builds the site.
 func New(d Deps) (*Site, error) {
@@ -195,10 +196,10 @@ func (s *Site) Mount(r chi.Router) {
 			get("/assets/*", s.d.SPA.ServeHTTP) // s.cssPath below is more specific and wins
 		} else {
 			get("/", s.unavailable)
+			get("/terms", s.unavailable)
+			get("/privacy", s.unavailable)
 			get("/contact", s.contactPage)
 		}
-		get("/terms", s.simple("terms", "Terms of Service", "The terms that apply when you use "+s.d.PlatformName+"."))
-		get("/privacy", s.simple("privacy", "Privacy Policy", "How "+s.d.PlatformName+" collects, uses and protects personal data."))
 		get("/login", s.login)
 		get("/login/go", s.loginGo)
 		get("/find-my-shop", s.findPage)
@@ -291,7 +292,7 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, name s
 	_, _ = w.Write(buf.Bytes())
 }
 
-// unavailable is the home page while no React build is deployed (Deps.SPA
+// unavailable is the home, terms and privacy page while no React build is deployed (Deps.SPA
 // nil): a plain notice, never an old copy of the site. Staff sign-in and
 // the other Go pages keep working.
 func (s *Site) unavailable(w http.ResponseWriter, r *http.Request) {
@@ -301,14 +302,6 @@ func (s *Site) unavailable(w http.ResponseWriter, r *http.Request) {
 	v.Message = "The " + s.d.PlatformName + " website is not available right now. Staff can still sign in to their shop."
 	v.Link, v.LinkText = "/login", "Staff login"
 	s.render(w, r, http.StatusServiceUnavailable, "error", v)
-}
-
-func (s *Site) simple(name, title, desc string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		v := s.view(r, title+" | "+s.d.PlatformName, desc, "/"+name)
-		v.Heading = title
-		s.render(w, r, http.StatusOK, name, v)
-	}
 }
 
 func (s *Site) serveCSS(w http.ResponseWriter, r *http.Request) {

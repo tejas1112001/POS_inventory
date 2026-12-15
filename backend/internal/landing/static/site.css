@@ -176,11 +176,6 @@ input[type="radio"] { width: 1.15rem; height: 1.15rem; accent-color: var(--accen
 /* The honeypot: off screen for people, still in the form for bots. */
 .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 
-/* Legal placeholders */
-.placeholder { border: 2px dashed var(--note-line); background: var(--note-bg); border-radius: var(--radius); padding: 1rem 1.25rem; margin: 1rem 0 2rem; }
-.placeholder p { margin: 0; }
-.legal h2 { font-size: 1.25rem; margin-top: 2rem; }
-
 /* Footer */
 .foot { border-top: 1px solid var(--line); padding: 2rem 0; font-size: .95rem; }
 .foot-grid { display: grid; gap: 1rem; }

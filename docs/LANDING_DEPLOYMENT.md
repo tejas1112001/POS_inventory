@@ -30,7 +30,7 @@ Two options:
 Whichever option is chosen:
 
 1. **SPA fallback.** Any path that is not a file and not a Go-owned path must return `landing/dist/index.html`. Otherwise `/pricing`, `/features` and others return 404 on refresh or direct visit.
-2. **Real 404s.** With a fallback, unknown paths render the React "page not found" screen but return HTTP 200 (a soft 404 for search engines). Either return 404 for paths outside the known route list (`/`, `/features`, `/industries`, `/pricing`, `/contact`), or accept the soft 404.
+2. **Real 404s.** With a fallback, unknown paths render the React "page not found" screen but return HTTP 200 (a soft 404 for search engines). Either return 404 for paths outside the known route list (`/`, `/features`, `/industries`, `/pricing`, `/contact`, `/terms`, `/privacy`), or accept the soft 404.
 3. **Caching.** Everything under `/assets/` has a content hash in its name, so serve it with `Cache-Control: public, max-age=31536000, immutable`. Serve `index.html` with `no-cache` so a deploy is picked up at once.
 4. **Build-time settings.** `VITE_BASE_DOMAIN` and `VITE_PLATFORM_NAME` (`landing/src/lib/config.js`) are baked in when the site is built. Set them in the build environment, not at run time.
 
@@ -38,7 +38,6 @@ Whichever option is chosen:
 
 The React site links to these and expects the Go app to keep serving them (`backend/internal/landing/landing.go`):
 
-- `/terms`, `/privacy` (footer links)
 - `/login`, `/login/go` (staff sign-in redirect to the shop's address)
 - `/find-my-shop`, `POST /find-my-shop`, `/find-my-shop/sent` (linked from the Contact page)
 - `POST /contact`, `/contact/sent`
@@ -46,7 +45,7 @@ The React site links to these and expects the Go app to keep serving them (`back
 
 **Conflict: `GET /contact`.** Both the Go app (template contact page) and the React site (`/contact` route with the demo form) use it. Decide which one owns it before go-live. If React owns it, the Go handler keeps only `POST /contact`.
 
-`/sitemap.xml` must list the React routes (`/features`, `/industries`, `/pricing`, `/contact`) once they are live.
+`/sitemap.xml` must list the React routes (`/features`, `/industries`, `/pricing`, `/contact`, `/terms`, `/privacy`) once they are live.
 
 ## 5. Open work before go-live
 

@@ -43,6 +43,18 @@ export const pages = {
       'Book a free MintoBill demo. We set up your shop, import your products and start your 14-day trial. Already a customer? Find your shop login.',
     crumb: 'Contact',
   },
+  '/terms': {
+    title: 'Terms & Conditions | MintoBill',
+    description:
+      'The terms for using MintoBill billing and POS software: free trial, plans, payments, cancellation, refunds, your data and fair use.',
+    crumb: 'Terms & Conditions',
+  },
+  '/privacy': {
+    title: 'Privacy Policy | MintoBill',
+    description:
+      'What personal data MintoBill collects from shops, staff, partners and website visitors, how we use and protect it, and the rights you have.',
+    crumb: 'Privacy Policy',
+  },
   '/partners': {
     title: 'Partner Program: Earn by Referring Shops | MintoBill',
     description:

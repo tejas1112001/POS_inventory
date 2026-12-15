@@ -34,8 +34,8 @@ export const pct = (bp) => `${(bp / 100).toLocaleString('en-IN')}%`;
 export const tiersText = (tiers) =>
   tiers.map((t, i) => `${t.name} ${pct(t.percentBp)}${i ? ` from ${t.minCustomers} customer${t.minCustomers === 1 ? '' : 's'}` : ''}`).join(', ');
 
-// ruleText: "Bronze 20%, Silver 25% from 10 customers, ... of each payment
-// without 18% GST, for 12 months; approvable after 30 days".
+// ruleText: "Bronze 20%, Silver 25% from 10 customers, ... of each payment,
+// for 12 months; approvable after 30 days".
 export function ruleText(r) {
   if (!r) return 'No rule';
   const gst = r.gstBp ? ` without ${pct(r.gstBp)} GST` : '';
