@@ -43,3 +43,6 @@ frontend/test-results/
 
 # Local test guide with live and test passwords: never commit (public repo).
 /TEST_GUIDE.md
+
+# Demo shop pictures (DEMO_IMAGES.md)
+demo-images/

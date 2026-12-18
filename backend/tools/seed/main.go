@@ -10,7 +10,12 @@
 //	SEED_PASSWORD=... go run ./tools/seed -kind retail \
 //	    -url https://test-retail.localhost:8443 -email owner@retail.test
 //
-// Dev and test shops only.
+// The full demo shop (Veluno, see DEMO_IMAGES.md at the repo root):
+//
+//	SEED_PASSWORD=... SEED_STAFF_PASSWORD=... go run ./tools/seed -kind veluno \
+//	    -url https://veluno.<domain> -email store@veluno.com -images ../demo-images
+//
+// Dev, test and demo shops only.
 package main
 
 import (
@@ -33,14 +38,20 @@ import (
 )
 
 func main() {
-	kind := flag.String("kind", "", "retail, clothing or pharmacy")
+	kind := flag.String("kind", "", "retail, clothing, pharmacy or veluno (the full demo shop)")
 	base := flag.String("url", "", "the shop's address, e.g. https://test-retail.localhost:8443")
 	email := flag.String("email", "", "the owner's email")
 	insecure := flag.Bool("insecure", false, "accept a self-signed certificate (local Caddy); on by default for *.localhost")
+	images := flag.String("images", "", "folder with pictures (see DEMO_IMAGES.md); attached when a record is made")
+	listImages := flag.Bool("list-images", false, "print the picture files -kind veluno looks for, then stop")
 	flag.Parse()
+	if *listImages {
+		printImageList()
+		return
+	}
 	pw := os.Getenv("SEED_PASSWORD")
 	if *base == "" || *email == "" || pw == "" {
-		fmt.Fprintln(os.Stderr, "usage: SEED_PASSWORD=... seed -kind retail|clothing|pharmacy -url https://<shop> -email <owner>")
+		fmt.Fprintln(os.Stderr, "usage: SEED_PASSWORD=... seed -kind retail|clothing|pharmacy|veluno -url https://<shop> -email <owner> [-images DIR]")
 		os.Exit(2)
 	}
 	var data shopData
@@ -51,8 +62,10 @@ func main() {
 		data = clothingData()
 	case "pharmacy":
 		data = pharmacyData()
+	case "veluno":
+		data = velunoData()
 	default:
-		fmt.Fprintln(os.Stderr, "-kind must be retail, clothing or pharmacy")
+		fmt.Fprintln(os.Stderr, "-kind must be retail, clothing, pharmacy or veluno")
 		os.Exit(2)
 	}
 	u, err := url.Parse(strings.TrimRight(*base, "/"))
@@ -62,7 +75,7 @@ func main() {
 	}
 	local := strings.HasSuffix(u.Hostname(), ".localhost") || u.Hostname() == "localhost"
 	c := newClient(u.String(), *email, pw, *insecure || local, local)
-	s := &seeder{c: c, d: data, kind: *kind}
+	s := &seeder{c: c, d: data, kind: *kind, images: *images}
 	if err := s.run(); err != nil {
 		fmt.Fprintln(os.Stderr, "seed failed:", err)
 		os.Exit(1)
@@ -223,6 +236,8 @@ type product struct {
 	price, mrp                  float64 // mrp 0: none (loose goods)
 	loose                       bool    // sold by weight: fractions allowed
 	untracked                   bool    // pharmacy: no batches (sundries)
+	tracked                     bool    // veluno: batches and expiry
+	featured                    bool    // veluno: featured on the online shop
 	// clothing: a variable product over size × colour
 	article string
 	sizes   []string
@@ -242,7 +257,11 @@ type shopData struct {
 	alert              float64
 }
 
-type party struct{ name, phone, address, city string }
+type party struct {
+	name, phone, address, city string
+	email                      string // only for customers who never buy in the seed (no receipt emails)
+	gstin, stateCode, legal    string // business customers
+}
 
 // ------------------------------------------------------------------ seeder
 
@@ -265,6 +284,9 @@ type seeder struct {
 	ids   map[string]map[string]float64 // kind → name → id
 	vars  []*variant
 	made  map[string]int
+	// veluno
+	images string
+	branch float64
 }
 
 func (s *seeder) summary() string {
@@ -293,8 +315,15 @@ func (s *seeder) run() error {
 	s.store = num(stores[0].(map[string]any)["id"])
 	fmt.Fprintf(os.Stdout, "store %v: %s\n", s.store, str(stores[0].(map[string]any)["name"]))
 
-	s.named("categories", "/api/categories", s.d.categories, func(n string) any { return map[string]any{"name": n, "status": "Active"} })
-	s.named("brands", "/api/brands", s.d.brands, func(n string) any { return map[string]any{"name": n, "status": "Active"} })
+	if s.kind == "veluno" {
+		s.setupShop()
+	}
+	s.named("categories", "/api/categories", s.d.categories, func(n string) any {
+		return s.withImage(map[string]any{"name": n, "status": "Active"}, "categories", n)
+	})
+	s.named("brands", "/api/brands", s.d.brands, func(n string) any {
+		return s.withImage(map[string]any{"name": n, "status": "Active"}, "brands", n)
+	})
 	unitNames := []string{}
 	short := map[string]string{}
 	for _, u := range s.d.units {
@@ -319,18 +348,32 @@ func (s *seeder) run() error {
 	}
 	s.named("suppliers", "/api/suppliers", names(s.d.suppliers), func(n string) any {
 		p := byName(s.d.suppliers, n)
-		return map[string]any{"name": n, "phone": p.phone, "address": p.address + ", " + p.city, "status": "Active"}
+		b := map[string]any{"name": n, "phone": p.phone, "address": p.address + ", " + p.city, "status": "Active"}
+		if p.gstin != "" {
+			b["gstin"], b["stateCode"] = p.gstin, p.stateCode
+		}
+		return b
 	})
 	s.named("customers", "/api/customers", names(s.d.customers), func(n string) any {
 		p := byName(s.d.customers, n)
-		return map[string]any{"name": n, "phone": p.phone, "address": p.address, "city": p.city, "country": "India", "status": "Active"}
+		b := map[string]any{"name": n, "phone": p.phone, "address": p.address, "city": p.city, "country": "India", "status": "Active"}
+		if p.email != "" {
+			b["email"], b["marketingConsent"] = p.email, true
+		}
+		if p.gstin != "" {
+			b["gstin"], b["stateCode"], b["legalName"], b["billingAddress"] = p.gstin, p.stateCode, p.legal, p.address+", "+p.city
+		}
+		return b
 	})
 	s.products()
 	s.purchases()
-	if s.kind == "pharmacy" {
+	if s.kind == "pharmacy" || s.kind == "veluno" {
 		s.expireOne()
 	}
 	s.sales()
+	if s.kind == "veluno" {
+		s.demoExtras()
+	}
 	return nil
 }
 
@@ -343,7 +386,7 @@ func (s *seeder) expireOne() {
 	var pick map[string]any
 	for _, it := range items {
 		b := it.(map[string]any)
-		if !strings.HasPrefix(str(b["sku"]), "SD-PH-") {
+		if pre, _ := s.prefix(); !strings.HasPrefix(str(b["sku"]), pre+"-") {
 			continue
 		}
 		if b["expired"] == true {
@@ -416,6 +459,8 @@ func (s *seeder) prefix() (string, int) {
 		return "SD-RT", 1
 	case "clothing":
 		return "SD-CL", 2
+	case "veluno":
+		return "SD-VE", 4
 	}
 	return "SD-PH", 3
 }
@@ -519,6 +564,10 @@ func (s *seeder) products() {
 		if s.kind == "pharmacy" {
 			body["tracksBatches"] = !p.untracked
 		}
+		if s.kind == "veluno" {
+			body["tracksBatches"] = p.tracked
+			s.withImage(body, "products", p.name)
+		}
 		if p.article != "" {
 			body["articleNo"] = p.article
 			dims := []string{}
@@ -601,7 +650,7 @@ func (s *seeder) purchases() {
 			continue
 		}
 		status := "Received"
-		if s.kind == "pharmacy" {
+		if s.kind == "pharmacy" || s.kind == "veluno" {
 			status = "Ordered" // batches come with the receipt
 		}
 		pay, paid := []string{"Paid", "Partial", "Unpaid"}[g%3], 0.0
@@ -636,7 +685,7 @@ func (s *seeder) purchases() {
 // finishPurchase picks up a purchase made by an earlier run: its stock,
 // and for pharmacy the batches if they were never received.
 func (s *seeder) finishPurchase(old map[string]any, vs []*variant, qtys map[*variant]float64) {
-	if str(old["status"]) != "Received" && s.kind == "pharmacy" {
+	if str(old["status"]) != "Received" && (s.kind == "pharmacy" || s.kind == "veluno") {
 		r := s.c.do("GET", fmt.Sprintf("/api/purchases/%v", old["id"]), nil, nil)
 		s.receive(r.obj(), vs, qtys, rand.New(rand.NewPCG(9, 9))) //nolint:gosec // repeatable sample data
 	}
@@ -686,7 +735,8 @@ func (s *seeder) receive(pur map[string]any, vs []*variant, qtys map[*variant]fl
 		}
 		l := map[string]any{"purchaseItemId": im["id"], "quantity": open}
 		if v.tracked {
-			code := strings.ReplaceAll(v.sku, "SD-PH-", "")
+			pre, _ := s.prefix()
+			code := strings.TrimPrefix(v.sku, pre+"-")
 			b1 := math.Ceil(open * 0.4)
 			exp1 := day(240 + rng.IntN(300))
 			if rng.IntN(5) == 0 { // about one in five: expires within 90 days
@@ -735,6 +785,9 @@ func (s *seeder) sales() {
 	}
 	custIDs := []float64{}
 	for _, c := range s.d.customers {
+		if c.email != "" {
+			continue // a sale would email them a receipt
+		}
 		custIDs = append(custIDs, s.ids["customers"][c.name])
 	}
 	rng := rand.New(rand.NewPCG(42, uint64(len(s.kind)))) //nolint:gosec // repeatable sample data, not security
@@ -847,11 +900,11 @@ func (s *seeder) returns() {
 		return out
 	}
 	nReturns := 2
-	if s.kind != "retail" {
+	if s.kind != "retail" && s.kind != "veluno" {
 		nReturns = 1
 	}
 	reason := map[string][2]string{"retail": {"Pack was damaged", "damaged"}, "clothing": {"Stitching came loose", "defective"},
-		"pharmacy": {"Doctor changed the medicine", "resellable"}}[s.kind]
+		"pharmacy": {"Doctor changed the medicine", "resellable"}, "veluno": {"Item was damaged", "damaged"}}[s.kind]
 	for n := 1; n <= nReturns && n <= len(recent); n++ {
 		note := fmt.Sprintf("Seed return %02d", n)
 		if done[note] {
@@ -869,7 +922,7 @@ func (s *seeder) returns() {
 		}
 		s.made["returns"]++
 	}
-	if s.kind != "clothing" || done["Seed exchange 01"] || len(recent) <= nReturns {
+	if (s.kind != "clothing" && s.kind != "veluno") || done["Seed exchange 01"] || len(recent) <= nReturns {
 		return
 	}
 	// Size exchange: a customer swaps a garment for the next size up.
@@ -891,7 +944,7 @@ func (s *seeder) returns() {
 				"policyOverrideReason": "Sample exchange for testing",
 				"returnLines":          []map[string]any{{"orderItemId": it["id"], "quantity": 1, "reason": "Size too small", "condition": "resellable"}},
 				"newLines":             []map[string]any{{"productId": next.pid, "variantId": next.vid, "quantity": 1, "unitPrice": next.price}}}
-			r := s.c.do("POST", "/api/sales/exchanges", body, map[string]string{"Idempotency-Key": "seed-clothing-exchange-1"})
+			r := s.c.do("POST", "/api/sales/exchanges", body, map[string]string{"Idempotency-Key": "seed-" + s.kind + "-exchange-1"})
 			if r.code != 201 {
 				fmt.Fprintf(os.Stdout, "  Seed exchange 01 skipped: %d %s\n", r.code, r.raw)
 			} else {
