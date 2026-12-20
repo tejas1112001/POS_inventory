@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowUpDown, Clock, LayoutGrid, MapPin, PackageSearch, Phone, Search, Store, X } from 'lucide-react';
+import { ArrowUpDown, ChevronRight, Clock, LayoutGrid, LogIn, MapPin, PackageSearch, Phone, Search, ShoppingBag, Store, X } from 'lucide-react';
 import { toast } from '../../shared/toast/store';
+import { EmptyBag, Waves } from '@/components/storefront/Art';
 import ProductCard from '@/components/storefront/ProductCard';
 import ProductDialog from '@/components/storefront/ProductDialog';
 import { mapsHref, telHref } from '@/components/storefront/links';
@@ -153,7 +154,7 @@ function StoreSwitcher({ stores, current, homeSlug }) {
   return (
     <label className="shrink-0">
       <span className="sr-only">Store</span>
-      <select value={current} onChange={(e) => navigate(path(e.target.value))} className={cn(FIELD, 'max-w-36 px-3 font-medium text-ellipsis sm:max-w-56')}>
+      <select value={current} onChange={(e) => navigate(path(e.target.value))} className={cn(FIELD, 'max-w-28 px-3 font-medium text-ellipsis sm:max-w-56')}>
         {stores.map((s) => (
           <option key={s.slug} value={s.slug}>
             {s.name}
@@ -166,7 +167,7 @@ function StoreSwitcher({ stores, current, homeSlug }) {
 
 function ShopLogo({ shop, className }) {
   return (
-    <div className={cn('flex shrink-0 items-center justify-center overflow-hidden rounded-xl bg-primary font-bold text-white', className)}>
+    <div className={cn('flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-linear-to-br from-teal to-primary font-bold text-white shadow-sm', className)}>
       {shop.logo ? <img src={shop.logo} alt="" className="size-full object-cover" /> : shop.name[0]?.toUpperCase()}
     </div>
   );
@@ -184,11 +185,11 @@ const ALL = 'all'; // the dropdown cannot have an empty value
 function FilterSelect({ label, icon: Icon, value, onChange, options, className }) {
   return (
     <div className={cn('min-w-0', className)}>
-      <span aria-hidden="true" className="mb-1.5 block text-xs font-medium text-muted-foreground">
+      <span aria-hidden="true" className="mb-1.5 block text-xs font-medium text-muted-foreground max-sm:hidden">
         {label}
       </span>
       <Select value={value} onValueChange={onChange}>
-        <SelectTrigger aria-label={label} className="w-full min-w-0 rounded-xl font-medium hover:border-primary/50 data-[size=default]:h-11">
+        <SelectTrigger aria-label={label} className="w-full min-w-0 rounded-full bg-card px-4 font-medium hover:border-primary/50 data-[size=default]:h-11">
           <span className="flex min-w-0 items-center gap-2">
             <Icon className="text-primary max-sm:hidden" />
             <span className="truncate">
@@ -229,27 +230,31 @@ function Filters({ categories, categoryId, onCategory, sort, onSort }) {
   );
 }
 
-// ShopContact is where and when to visit, in the footer.
+// ShopContact is where and when to visit, in the footer. On phones the
+// address has its own line and the phone and hours share the next; wider
+// screens have them all in a row with dividers.
 function ShopContact({ shop }) {
-  if (!shop.address && !shop.phone && !shop.openingHours) return null;
-  const row = 'inline-flex items-center gap-2';
+  const items = [
+    shop.address && (
+      <a key="address" href={mapsHref(shop)} target="_blank" rel="noopener noreferrer" className="hover:text-primary">
+        <MapPin /> <span className="line-clamp-2 sm:line-clamp-1">{shop.address}</span>
+      </a>
+    ),
+    shop.phone && (
+      <a key="phone" href={telHref(shop.phone)} className="hover:text-primary">
+        <Phone /> {shop.phone}
+      </a>
+    ),
+    shop.openingHours && (
+      <span key="hours">
+        <Clock /> {shop.openingHours}
+      </span>
+    ),
+  ].filter(Boolean);
+  if (!items.length) return null;
   return (
-    <div className="flex flex-col gap-x-8 gap-y-3 border-b py-6 text-sm sm:flex-row sm:flex-wrap">
-      {shop.address && (
-        <a href={mapsHref(shop)} target="_blank" rel="noopener noreferrer" className={cn(row, 'underline-offset-4 hover:underline')}>
-          <MapPin className="size-4 shrink-0 text-primary" /> {shop.address}
-        </a>
-      )}
-      {shop.phone && (
-        <a href={telHref(shop.phone)} className={cn(row, 'underline-offset-4 hover:underline')}>
-          <Phone className="size-4 shrink-0 text-primary" /> {shop.phone}
-        </a>
-      )}
-      {shop.openingHours && (
-        <span className={row}>
-          <Clock className="size-4 shrink-0 text-primary" /> {shop.openingHours}
-        </span>
-      )}
+    <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-3 font-medium text-foreground max-sm:[&>a:first-child[target]]:w-full sm:gap-x-0 sm:gap-y-2 [&>*]:flex [&>*]:min-w-0 [&>*]:items-center [&>*]:gap-2.5 sm:[&>*+*]:border-l sm:[&>*+*]:pl-5 sm:[&>*]:pr-5 [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:text-primary">
+      {items}
     </div>
   );
 }
@@ -279,6 +284,101 @@ function Message({ icon: Icon, title, children, action }) {
       <h2 className="mt-4 text-lg font-bold">{title}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{children}</p>
       {action && <div className="mt-5">{action}</div>}
+    </div>
+  );
+}
+
+// FooterItem is one detail in the phone footer's card: an icon in a soft
+// circle, the detail, and a small label under it.
+function FooterItem({ icon: Icon, label, children, className, ...link }) {
+  const Tag = link.href ? 'a' : 'div';
+  return (
+    <Tag {...link} className={cn('flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2.5 min-[400px]:gap-2.5 min-[400px]:px-3', link.href && 'active:bg-teal-soft/50', className)}>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-teal-soft text-primary">
+        <Icon className="size-4" />
+      </span>
+      <span className="min-w-0 leading-tight">
+        {children}
+        <span className="mt-0.5 block text-[11px] text-muted-foreground">{label}</span>
+      </span>
+    </Tag>
+  );
+}
+
+// PhoneFooter is the footer on phones: a compact card with the address on
+// top and the phone and hours side by side, then the small print and a
+// Staff sign-in button.
+function PhoneFooter({ shop }) {
+  const row = shop.phone || shop.openingHours;
+  return (
+    <div className="space-y-3 py-4 md:hidden">
+      {(shop.address || row) && (
+        <div className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
+          {shop.address && (
+            <FooterItem icon={MapPin} label="Get directions" href={mapsHref(shop)} target="_blank" rel="noopener noreferrer">
+              <span className="line-clamp-2 text-[13px] font-semibold break-words text-foreground">{shop.address}</span>
+            </FooterItem>
+          )}
+          {row && (
+            <div className="flex divide-x max-[359px]:flex-col max-[359px]:divide-x-0 max-[359px]:divide-y">
+              {shop.phone && (
+                <FooterItem icon={Phone} label="Call us" href={telHref(shop.phone)}>
+                  <span className="block text-sm font-bold whitespace-nowrap text-primary tabular-nums">{shop.phone}</span>
+                </FooterItem>
+              )}
+              {shop.openingHours && (
+                <FooterItem icon={Clock} label="Opening hours">
+                  <span className="block text-[13px] font-semibold break-words text-foreground">{shop.openingHours}</span>
+                </FooterItem>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      <div className="flex items-center justify-between gap-4 px-1 text-xs">
+        <p className="min-w-0 truncate">
+          © {new Date().getFullYear()} {shop.name}
+        </p>
+        <p className="shrink-0">
+          Powered by <span className="font-semibold text-primary">MintoBill</span>
+        </p>
+      </div>
+      <Link
+        to="/login"
+        rel="nofollow"
+        className="flex h-10 items-center justify-center gap-2 rounded-full bg-teal-soft text-sm font-semibold text-primary active:bg-teal-soft/70"
+      >
+        <LogIn className="size-4" /> Staff sign-in
+      </Link>
+    </div>
+  );
+}
+
+// visitLink takes the customer to the shop: directions when it has an
+// address, a call when it only has a phone.
+function visitLink(shop) {
+  if (shop.address) return { href: mapsHref(shop), target: '_blank', rel: 'noopener noreferrer' };
+  if (shop.phone) return { href: telHref(shop.phone) };
+  return null;
+}
+
+// EmptyShop is the page of a shop with no products online yet.
+function EmptyShop({ shop }) {
+  const visit = visitLink(shop);
+  return (
+    <div className="mx-auto flex max-w-xl flex-col items-center px-2 text-center">
+      <EmptyBag className="w-56 sm:w-72" />
+      <h2 className="mt-4 text-2xl leading-tight font-extrabold tracking-tight text-navy min-[400px]:text-[1.75rem] sm:text-4xl">No products here yet</h2>
+      <p className="mt-3 text-base text-muted-foreground sm:text-lg">Please visit the shop to see what is available.</p>
+      {visit && (
+        <a
+          {...visit}
+          className="group mt-8 inline-flex h-13 items-center gap-3 rounded-full bg-linear-to-r from-teal to-primary px-8 text-base font-bold text-white shadow-lg shadow-primary/30 transition-[box-shadow,transform] hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/35 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transform-none"
+        >
+          <ShoppingBag className="size-5" /> Visit shop
+          <ChevronRight className="size-5 transition-transform group-hover:translate-x-0.5 motion-reduce:transform-none" />
+        </a>
+      )}
     </div>
   );
 }
@@ -347,11 +447,11 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
 
   // html and body do not scroll (index.css, for the staff app), so the
   // storefront scrolls in its own box.
-  const shell = 'h-dvh overflow-x-hidden overflow-y-auto bg-background text-foreground';
+  const shell = 'flex h-dvh flex-col overflow-x-hidden overflow-y-auto bg-card text-foreground';
 
   if (failed || (shop && !open)) {
     return (
-      <div className={cn(shell, 'flex items-center')}>
+      <div className={cn(shell, 'justify-center')}>
         {failed ? (
           <Message icon={Store} title="The shop did not load" action={<Button onClick={retry}>Try again</Button>}>
             Check your connection and try again.
@@ -376,42 +476,68 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
   }
 
   const filtered = !!(query || categoryId);
+  // Nothing listed at all: the page is just the picture, without filters.
+  const empty = !filtered && !featured.length && !list.items.length && !list.loading && !list.failed;
 
   return (
     <div className={shell}>
-      <header className="sticky top-0 z-30 border-b bg-card">
-        <div className={cn(WIDTH, 'flex flex-wrap items-center gap-x-4 gap-y-3 py-3')}>
-          <div className="flex w-full min-w-0 items-center gap-3 sm:w-auto sm:max-w-[45%]">
-            <ShopLogo shop={shop} className="size-10 text-lg" />
-            <h1 className="truncate text-lg leading-tight font-bold text-navy sm:text-xl">{shop.name}</h1>
+      <header className="sticky top-0 z-30 shrink-0 border-b-2 border-teal/40 bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/85">
+        <div className={cn(WIDTH, 'flex items-center gap-3 py-2.5 sm:gap-6 sm:py-3.5')}>
+          <div className="flex max-w-[52%] min-w-0 shrink-0 items-center gap-2.5 sm:max-w-[40%] sm:gap-3">
+            <ShopLogo shop={shop} className="size-9 text-base sm:size-12 sm:text-xl" />
+            <h1 className="truncate text-base leading-tight font-bold text-navy sm:text-2xl">{shop.name}</h1>
           </div>
-          <div className="relative min-w-0 flex-1 sm:ml-auto sm:max-w-md">
-            <Search className="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground" />
+          <div className="relative min-w-28 flex-1 sm:mx-auto sm:max-w-2xl">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-primary sm:left-4 sm:size-[18px]" />
             <input
               type="search"
               aria-label="Search products"
-              placeholder="Search products"
+              placeholder=" "
               maxLength={100}
               value={text}
               onChange={(e) => setText(e.target.value)}
-              className={cn(FIELD, 'w-full pr-10 pl-9 placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden')}
+              className="peer h-10 w-full rounded-full border border-[#e3e9ea] bg-[#f1f5f5] pr-10 pl-9.5 text-sm sm:h-11 sm:pr-11 sm:pl-11 sm:text-[15px] placeholder:text-muted-foreground focus-visible:border-primary focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
             />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-9.5 -translate-y-1/2 truncate text-sm text-muted-foreground peer-[:not(:placeholder-shown)]:hidden sm:left-11 sm:text-[15px]"
+            >
+              Search<span className="max-[399px]:hidden"> products</span>…
+            </span>
             {text && (
               <button
                 type="button"
                 aria-label="Clear search"
                 onClick={() => setText('')}
-                className="absolute top-0 right-0 flex size-10 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
+                className="absolute top-0 right-0 flex size-10 items-center justify-center rounded-full sm:size-11 text-muted-foreground hover:text-foreground"
               >
                 <X className="size-4" />
               </button>
             )}
           </div>
-          <StoreSwitcher stores={stores} current={shop.slug} homeSlug={homeSlug} />
+          <div className="flex shrink-0 items-center justify-end gap-3 max-md:contents">
+            {shop.phone && (
+              <a
+                href={telHref(shop.phone)}
+                className="hidden items-center gap-2.5 rounded-full py-1 pr-4 pl-1 transition-colors hover:bg-teal-soft/70 md:flex"
+              >
+                <span className="flex size-10 items-center justify-center rounded-full bg-teal-soft text-primary">
+                  <Phone className="size-[18px]" />
+                </span>
+                <span className="leading-tight">
+                  <span className="block text-xs text-muted-foreground">Call us</span>
+                  <span className="font-semibold whitespace-nowrap text-navy tabular-nums">{shop.phone}</span>
+                </span>
+              </a>
+            )}
+            <StoreSwitcher stores={stores} current={shop.slug} homeSlug={homeSlug} />
+          </div>
         </div>
       </header>
 
-      <main className={cn(WIDTH, 'space-y-6 py-5 sm:space-y-8 sm:py-8')}>
+      <div className="relative isolate flex shrink-0 grow flex-col overflow-hidden">
+        <Waves />
+        <main className={cn(WIDTH, 'flex-1 space-y-6 py-5 sm:space-y-8 sm:py-8', empty && 'flex flex-col justify-center py-12 sm:py-16')}>
         {featured.length > 0 && !filtered && (
           <section aria-labelledby="featured">
             <h2 id="featured" className="mb-4 text-xl font-bold">
@@ -429,7 +555,7 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
           <h2 id="products" className="sr-only">
             Products
           </h2>
-          <Filters categories={categories} categoryId={categoryId} onCategory={setCategoryId} sort={sort} onSort={setSort} />
+          {!empty && <Filters categories={categories} categoryId={categoryId} onCategory={setCategoryId} sort={sort} onSort={setSort} />}
           {/* Not shown; tells screen readers what a search or filter found. */}
           <p className="sr-only" aria-live="polite">
             {list.loading || list.failed ? '' : `${list.total} ${list.total === 1 ? 'product' : 'products'}`}
@@ -461,25 +587,39 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
               Try another word or category.
             </Message>
           ) : (
-            <Message icon={PackageSearch} title="No products here yet">
-              Please visit the shop to see what is available.
-            </Message>
+            <EmptyShop shop={shop} />
           )}
         </section>
-      </main>
+        </main>
+      </div>
 
-      <footer className="mt-8 border-t bg-card">
+      <footer className="shrink-0 border-t bg-card text-sm text-muted-foreground max-md:bg-[#f6f9f9]">
         <div className={WIDTH}>
-          <ShopContact shop={shop} />
-          <div className="flex flex-col items-center justify-between gap-2 py-6 text-sm text-muted-foreground sm:flex-row">
-            <p>
-              © {new Date().getFullYear()} {shop.name}
-            </p>
-            <p>Powered by MintoBill</p>
-            <Link to="/login" rel="nofollow" className="underline-offset-4 hover:text-foreground hover:underline">
-              Staff sign-in
-            </Link>
+          <PhoneFooter shop={shop} />
+        </div>
+        <div
+          className={cn(
+            WIDTH,
+            'grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-4 py-5 max-md:hidden [grid-template-areas:"contact_contact""copy_staff""powered_powered"]',
+            'xl:grid-cols-[1fr_auto_1fr_auto] xl:gap-x-6 xl:[grid-template-areas:"contact_copy_powered_staff"]'
+          )}
+        >
+          <div className="[grid-area:contact] max-xl:border-b max-xl:pb-4 empty:hidden">
+            <ShopContact shop={shop} />
           </div>
+          <p className="[grid-area:copy]">
+            © {new Date().getFullYear()} {shop.name}
+          </p>
+          <p className="[grid-area:powered] text-center text-xs max-xl:pt-1 xl:justify-self-end xl:text-sm">
+            Powered by <span className="font-semibold text-primary">MintoBill</span>
+          </p>
+          <Link
+            to="/login"
+            rel="nofollow"
+            className="inline-flex items-center gap-2 justify-self-end [grid-area:staff] hover:text-primary xl:border-l xl:pl-6"
+          >
+            <LogIn className="size-4 text-primary" /> Staff sign-in
+          </Link>
         </div>
       </footer>
 
