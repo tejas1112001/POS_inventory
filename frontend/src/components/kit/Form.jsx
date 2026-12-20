@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import { Controller, FormProvider, useForm, useFormContext } from 'react-hook-form';
 import { ImagePlus, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -7,10 +7,15 @@ import { InlineAlert, FieldError } from '@/components/feedback/InlineAlert';
 import { useImageSrc } from '@/components/shared/auth-image';
 import { cn } from '@/lib/utils';
 import SearchSelect from './SearchSelect';
-import { checkImageFile, IMAGE_ACCEPT, IMAGE_RULES_TEXT } from '@/lib/imageCheck';
+import { IMAGE_ACCEPT } from '@/lib/imageCheck';
+import { PHOTO_RULES_TEXT, preparePhoto } from '@/lib/imageShrink';
 
 const inputCls =
   'h-11 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-ring/25 aria-[invalid=true]:border-danger sm:h-9 sm:text-sm';
+
+// An ImageField tells its FormSheet while it makes a photo ready, so that
+// saving waits for it.
+const PreparingContext = createContext(() => {});
 
 // FormSheet: a form in a dialog (a bottom sheet on phones). onSubmit gets
 // the values and returns a promise; server field errors ({ fields }) are
@@ -18,6 +23,7 @@ const inputCls =
 export function FormSheet({ open, onOpenChange, title, description, defaultValues, onSubmit, submitLabel = 'Save', children }) {
   const form = useForm({ defaultValues, mode: 'onTouched' });
   const [error, setError] = useState('');
+  const [preparing, setPreparing] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -50,13 +56,15 @@ export function FormSheet({ open, onOpenChange, title, description, defaultValue
               {description && <DialogDescription>{description}</DialogDescription>}
             </DialogHeader>
             {error && <InlineAlert>{error}</InlineAlert>}
-            <div className="grid gap-3 sm:grid-cols-2">{children}</div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <PreparingContext.Provider value={setPreparing}>{children}</PreparingContext.Provider>
+            </div>
             {/* The footer sticks: actions stay visible while long forms scroll. */}
             <DialogFooter className="gap-2">
               <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button type="submit" className="max-sm:h-11" disabled={form.formState.isSubmitting}>
+              <Button type="submit" className="max-sm:h-11" disabled={form.formState.isSubmitting || preparing}>
                 {form.formState.isSubmitting && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
                 {submitLabel}
               </Button>
@@ -197,29 +205,49 @@ export function ImageField({ name, label, current }) {
   const value = watch(name);
   const shownCurrent = useImageSrc(value === undefined ? current : null);
   const preview = typeof value === 'string' && value ? value : value === undefined ? shownCurrent : null;
-  // The server's rules (2 MB, 4096 × 4096), each with its own message.
+  const [busy, setBusy] = useState(false);
+  const setPreparing = useContext(PreparingContext);
+  // The form may be closed while a photo is made ready: the photo is then
+  // dropped, so it never lands on the next record opened.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+      setPreparing(false);
+    };
+  }, [setPreparing]);
+  // A photo over the server's limits is made smaller; what cannot be used
+  // gets a message.
   const pick = async (file) => {
     if (!file) return;
-    const problem = await checkImageFile(file);
-    if (problem) return setError(name, { message: problem });
+    setBusy(true);
+    setPreparing(true);
+    const { dataUrl, problem } = await preparePhoto(file);
+    if (!open.current) return;
+    setBusy(false);
+    setPreparing(false);
+    if (problem) {
+      setError(name, { message: problem });
+      return;
+    }
     clearErrors(name);
-    const reader = new FileReader();
-    reader.onload = () => setValue(name, reader.result, { shouldDirty: true });
-    reader.readAsDataURL(file);
+    setValue(name, dataUrl, { shouldDirty: true });
   };
   return (
-    <Field name={name} label={label} hint={IMAGE_RULES_TEXT} wide>
+    <Field name={name} label={label} hint={PHOTO_RULES_TEXT} wide>
       {({ id, describedBy }) => (
         <div className="flex items-center gap-3">
           <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted">
             {preview ? <img src={preview} alt="" className="size-full object-cover" /> : <ImagePlus className="size-5 text-muted-foreground" aria-hidden="true" />}
           </div>
           <label htmlFor={id} className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border px-3 text-sm font-medium hover:bg-accent sm:min-h-9">
-            {preview ? 'Change picture' : 'Choose picture'}
+            {busy ? 'Preparing the photo…' : preview ? 'Change picture' : 'Choose picture'}
             <input
               id={id}
               type="file"
               accept={IMAGE_ACCEPT}
+              disabled={busy}
               className="sr-only"
               aria-describedby={describedBy}
               onChange={(e) => {
@@ -229,7 +257,7 @@ export function ImageField({ name, label, current }) {
             />
           </label>
           {preview && (
-            <Button type="button" variant="ghost" className="min-h-11 sm:min-h-9" onClick={() => setValue(name, '', { shouldDirty: true })}>
+            <Button type="button" variant="ghost" className="min-h-11 sm:min-h-9" disabled={busy} onClick={() => setValue(name, '', { shouldDirty: true })}>
               <X className="size-4" aria-hidden="true" /> Remove
             </Button>
           )}

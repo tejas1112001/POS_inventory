@@ -8,7 +8,6 @@ export const IMAGE_ACCEPT = IMAGE_TYPES.join(',');
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_IMAGE_SIDE = 4096;
 export const MAX_IMAGE_PIXELS = 16 * 1024 * 1024;
-export const IMAGE_RULES_TEXT = 'PNG, JPEG or WebP, up to 2 MB and 4096 × 4096 pixels.';
 
 const mb = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')} MB`;
 
