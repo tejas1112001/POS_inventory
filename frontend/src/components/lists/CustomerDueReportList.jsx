@@ -42,7 +42,7 @@ export default function CustomerDueReportList({ reports, loading, error }) {
         size: 200,
         cell: ({ row }) => (
           <div className="flex items-center gap-3">
-            <ProductImage name={row.original.customer?.name} src={row.original.customer?.avatar} size={32} rounded="rounded-full" />
+            <ProductImage name={row.original.customer?.name} src={row.original.customer?.avatar} size={32} rounded="rounded-full" fit="cover" />
             {row.original.customer?.id ? (
               <Link to={`/customers/${row.original.customer.id}`} className="text-primary hover:underline">
                 {row.original.customer.name}

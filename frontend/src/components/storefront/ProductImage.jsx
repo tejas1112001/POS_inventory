@@ -1,5 +1,6 @@
 import { Apple, Baby, Bandage, BookOpen, Coffee, Cookie, Droplets, Footprints, Milk, Package, Pill, PillBottle, Shirt, ShoppingBag, Smartphone, SprayCan, Syringe, Thermometer } from 'lucide-react';
 import { toneOf } from '@/lib/storefront';
+import { thumb } from '@/lib/thumb';
 import { cn } from '@/lib/utils';
 
 // Placeholder icons by words in the product's name, then its category. The
@@ -42,17 +43,27 @@ function iconFor(product) {
 
 // ProductImage fills its box with the product's photo (the whole photo,
 // never cropped), or a tinted tile with an icon when it has none. Products
-// of one category share a colour.
-export default function ProductImage({ product, className, large = false }) {
+// of one category share a colour. It downloads a copy made for the size it
+// is shown at. first: on screen when the page opens, so it is not put off.
+export default function ProductImage({ product, className, large = false, first = false }) {
   if (product.image) {
-    return <img src={product.image} alt={product.name} loading="lazy" className={cn('size-full bg-white object-contain', large ? 'p-6' : 'p-3', className)} />;
+    return (
+      <img
+        src={thumb(product.image, large ? 960 : 480)}
+        alt={product.name}
+        loading={large || first ? 'eager' : 'lazy'}
+        fetchPriority={first ? 'high' : undefined}
+        decoding="async"
+        className={cn('size-full bg-white object-contain', large ? 'p-6' : 'p-3', className)}
+      />
+    );
   }
   const Icon = iconFor(product);
   const [tile, ink] = TONES[toneOf(product.category || product.name, TONES.length)];
   return (
     <div aria-hidden="true" className={cn('flex size-full items-center justify-center', tile, className)}>
-      <span className={cn('flex items-center justify-center rounded-full bg-white/75', ink, large ? 'size-28 sm:size-36' : 'size-16 sm:size-20')}>
-        <Icon strokeWidth={1.5} className={large ? 'size-14 sm:size-18' : 'size-8 sm:size-10'} />
+      <span className={cn('flex items-center justify-center rounded-full bg-white/75', ink, large ? 'size-28 sm:size-36' : 'size-14 sm:size-18')}>
+        <Icon strokeWidth={1.5} className={large ? 'size-14 sm:size-18' : 'size-7 sm:size-9'} />
       </span>
     </div>
   );

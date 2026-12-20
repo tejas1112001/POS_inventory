@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -252,14 +253,28 @@ type supplierIn struct {
 	ignored
 }
 
+// supNameKey is $2, a supplier's name, as names are compared: the same
+// expression as the column suppliers.name_key (migration 00048).
+const supNameKey = `lower(btrim(regexp_replace($2::text, '\s+', ' ', 'g')))`
+
 const (
+	// The live supplier that already has the name $2, for supplier $1 (0: a
+	// new one). An edit that leaves the name as it was is never refused, so
+	// suppliers that shared a name before 00048 can still be edited.
+	qSupSameName = `SELECT s.name, s.status FROM suppliers s
+		WHERE s.deleted_at IS NULL AND s.id <> $1 AND s.name_key = ` + supNameKey + `
+			AND NOT EXISTS (SELECT 1 FROM suppliers me WHERE me.id = $1 AND me.name_key = s.name_key)
+		ORDER BY s.name_repeats, s.id LIMIT 1`
 	qSupCols   = `x.id, x.name, coalesce(x.email::text, ''), coalesce(x.phone, ''), coalesce(x.address, ''), x.image_file_id, x.status, x.created_by, coalesce(u.name, 'Unknown'), x.created_at, x.updated_at, x.gstin, x.state_code`
 	qSupCount  = `SELECT count(*) FROM suppliers WHERE deleted_at IS NULL AND ($1 = '' OR name ILIKE $1 OR phone ILIKE $1 OR email::text ILIKE $1) AND ($2 = '' OR status = $2)`
 	qSupList   = `SELECT ` + qSupCols + ` FROM suppliers x LEFT JOIN users u ON u.id = x.created_by WHERE x.deleted_at IS NULL AND ($3 = '' OR x.name ILIKE $3 OR x.phone ILIKE $3 OR x.email::text ILIKE $3) AND ($4 = '' OR x.status = $4) ORDER BY x.created_at DESC, x.id DESC LIMIT $1 OFFSET $2`
 	qSupInsert = `WITH x AS (INSERT INTO suppliers (name, email, phone, address, image_file_id, status, created_by)
 		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, 0)) RETURNING *) SELECT ` + qSupCols + ` FROM x LEFT JOIN users u ON u.id = x.created_by`
 	qSupCurrent = `SELECT image_file_id FROM suppliers WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`
-	qSupUpdate  = `WITH x AS (UPDATE suppliers SET name = $2, email = $3, phone = $4, address = $5, image_file_id = $6, status = $7, updated_at = now()
+	// A supplier that shared its name from before names were unique
+	// (name_repeats, 00048) loses the mark once it is renamed.
+	qSupUpdate = `WITH x AS (UPDATE suppliers SET name = $2, email = $3, phone = $4, address = $5, image_file_id = $6, status = $7, updated_at = now(),
+		name_repeats = name_repeats AND name_key = ` + supNameKey + `
 		WHERE id = $1 RETURNING *) SELECT ` + qSupCols + ` FROM x LEFT JOIN users u ON u.id = x.created_by`
 	qSupDelete = `UPDATE suppliers SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`
 	qSupTax    = `WITH x AS (UPDATE suppliers SET gstin = $2, state_code = $3, updated_at = now() WHERE id = $1 RETURNING *)
@@ -279,6 +294,40 @@ func setSupplierTax(ctx context.Context, tx tenancy.TenantTx, in taxIn, cur supp
 	return scanSupplier(tx.QueryRow(ctx, qSupTax, cur.ID, t.GSTIN, t.StateCode))
 }
 
+// supplierExists refuses a name another supplier has, under the name field.
+func supplierExists(name, status string) error {
+	msg := fmt.Sprintf("A supplier named \"%s\" already exists.", name)
+	if status == "Inactive" {
+		msg = fmt.Sprintf("A supplier named \"%s\" already exists (it is inactive).", name)
+	}
+	e := apperr.Conflict(apperr.CodeConflict, msg)
+	e.Fields = map[string]string{"name": msg}
+	return e
+}
+
+// checkSupplierName returns supplierExists when another supplier has name.
+func checkSupplierName(ctx context.Context, tx tenancy.TenantTx, id int64, name string) error {
+	var other, status string
+	err := tx.QueryRow(ctx, qSupSameName, id, name).Scan(&other, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return supplierExists(other, status)
+}
+
+// writeSupplierErr is writeErr for a save. A unique error here is the name,
+// taken by another request between the check and the save (the only other
+// unique column is the id).
+func writeSupplierErr(w http.ResponseWriter, r *http.Request, err error, name string) {
+	if isUnique(err) {
+		err = supplierExists(name, "Active")
+	}
+	writeErr(w, r, err, "Supplier")
+}
+
 func scanSupplier(row pgx.Row) (supplierJSON, error) {
 	var x supplierJSON
 	err := row.Scan(&x.ID, &x.Name, &x.Email, &x.Phone, &x.Address, &x.imageID, &x.Status, &x.CreatedBy, &x.CreatedByName, &x.CreatedAt, &x.UpdatedAt,
@@ -296,6 +345,7 @@ func parseSupplier(r *http.Request) (supplierIn, error) {
 	if in.Name, err = requiredText("name", in.Name, 120, "Supplier name is required."); err != nil {
 		return in, err
 	}
+	in.Name = strings.Join(strings.Fields(in.Name), " ") // "ABC  Traders" is "ABC Traders"
 	if in.Email, err = optionalEmail(in.Email); err != nil {
 		return in, err
 	}
@@ -355,6 +405,9 @@ func (a *API) createSupplier(w http.ResponseWriter, r *http.Request) {
 	var out supplierJSON
 	uid := principal(r).UserID
 	err = a.rw(r.Context(), tenant(r), func(tx tenancy.TenantTx) error {
+		if err := checkSupplierName(r.Context(), tx, 0, in.Name); err != nil {
+			return err
+		}
 		var img *uuid.UUID
 		if !ch.Keep() {
 			var err error
@@ -371,7 +424,7 @@ func (a *API) createSupplier(w http.ResponseWriter, r *http.Request) {
 	})
 	ch.Done(r.Context(), err)
 	if err != nil {
-		writeErr(w, r, err, "Supplier")
+		writeSupplierErr(w, r, err, in.Name)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, out)
@@ -408,6 +461,9 @@ func (a *API) updateSupplier(w http.ResponseWriter, r *http.Request) {
 		if err := tx.QueryRow(r.Context(), qSupCurrent, id).Scan(&cur); err != nil {
 			return notFound(err)
 		}
+		if err := checkSupplierName(r.Context(), tx, id, in.Name); err != nil {
+			return err
+		}
 		img := cur
 		if !ch.Keep() {
 			var err error
@@ -424,7 +480,7 @@ func (a *API) updateSupplier(w http.ResponseWriter, r *http.Request) {
 	})
 	ch.Done(r.Context(), err)
 	if err != nil {
-		writeErr(w, r, err, "Supplier")
+		writeSupplierErr(w, r, err, in.Name)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)

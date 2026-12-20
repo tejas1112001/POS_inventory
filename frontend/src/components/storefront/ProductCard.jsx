@@ -7,16 +7,17 @@ import StockBadge from './StockBadge';
 // name and stock. The price is in the product's dialog. The card is a real
 // link, so it works with the keyboard and opens in a new tab. The stock
 // sits at the bottom, so it lines up across a row.
-export default function ProductCard({ product, to }) {
+export default function ProductCard({ product, to, first }) {
   return (
     <Link
       to={to}
       state={{ fromList: true }}
       className="group flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border bg-card shadow-xs transition-[box-shadow,border-color] hover:border-primary/40 hover:shadow-lg focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
     >
-      <div className="aspect-square overflow-hidden">
+      <div className="aspect-[4/3] shrink-0 overflow-hidden border-b">
         <ProductImage
           product={product}
+          first={first}
           className={cn('transition-transform duration-300 group-hover:scale-[1.03] motion-reduce:transform-none', !product.inStock && 'opacity-60 grayscale')}
         />
       </div>

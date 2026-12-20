@@ -81,6 +81,7 @@ type Service struct {
 	sessions *tenancy.Sessions
 	plans    *plans.Service
 	log      *slog.Logger
+	thumbs   *thumbs
 }
 
 // NewService creates the service.
@@ -88,7 +89,7 @@ func NewService(st Storage, s *tenancy.Sessions, p *plans.Service, log *slog.Log
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{store: st, sessions: s, plans: p, log: log}
+	return &Service{store: st, sessions: s, plans: p, log: log, thumbs: newThumbs()}
 }
 
 func objectKey(tenantID string, id uuid.UUID, ext string) string {
@@ -292,9 +293,17 @@ type fileRow struct {
 	ContentType string
 	Key         string
 	SHA         []byte
+	// Size in bytes and pixels, to tell whether a smaller copy helps.
+	Size          int64
+	Width, Height int
 }
 
-const qFileByID = `SELECT purpose, content_type, storage_key, sha256 FROM files WHERE id = $1 AND deleted_at IS NULL AND kind = 'image'`
+func (f *fileRow) scan(row pgx.Row) error {
+	return row.Scan(&f.Purpose, &f.ContentType, &f.Key, &f.SHA, &f.Size, &f.Width, &f.Height)
+}
+
+const qFileByID = `SELECT purpose, content_type, storage_key, sha256, size_bytes, coalesce(width, 0), coalesce(height, 0)
+	FROM files WHERE id = $1 AND deleted_at IS NULL AND kind = 'image'`
 
 // publiclyVisible checks the owning row for a public purpose. Anything not
 // positively allowed is hidden.
@@ -333,7 +342,7 @@ func (s *Service) ServePublic(w http.ResponseWriter, r *http.Request, rawID stri
 	}
 	var row fileRow
 	err = s.sessions.InTenantTx(r.Context(), t, tenancy.TxOptions{Access: tenancy.ReadOnly}, func(tx tenancy.TenantTx) error {
-		if err := tx.QueryRow(r.Context(), qFileByID, id).Scan(&row.Purpose, &row.ContentType, &row.Key, &row.SHA); err != nil {
+		if err := row.scan(tx.QueryRow(r.Context(), qFileByID, id)); err != nil {
 			return err
 		}
 		if !PublicPurposes[row.Purpose] {
@@ -355,7 +364,7 @@ func (s *Service) ServePublic(w http.ResponseWriter, r *http.Request, rawID stri
 		writeNotFound(w, r)
 		return
 	}
-	s.stream(w, r, row, "public, max-age=3600")
+	s.stream(w, r, thumbRef{tenantID: t.ID, id: id.String()}, row, "public, max-age=3600")
 }
 
 // ServeAuthed handles GET /api/files/{id}; perms are the caller's.
@@ -368,18 +377,27 @@ func (s *Service) ServeAuthed(w http.ResponseWriter, r *http.Request, rawID stri
 	}
 	var row fileRow
 	err = s.sessions.InTenantTx(r.Context(), t, tenancy.TxOptions{Access: tenancy.ReadOnly}, func(tx tenancy.TenantTx) error {
-		return tx.QueryRow(r.Context(), qFileByID, id).Scan(&row.Purpose, &row.ContentType, &row.Key, &row.SHA)
+		return row.scan(tx.QueryRow(r.Context(), qFileByID, id))
 	})
 	perm, known := ViewPermission[row.Purpose]
 	if err != nil || !known || (perm != "" && !has(perm)) {
 		writeNotFound(w, r)
 		return
 	}
-	s.stream(w, r, row, "private, max-age=300")
+	s.stream(w, r, thumbRef{tenantID: t.ID, id: id.String()}, row, "private, max-age=300")
 }
 
-func (s *Service) stream(w http.ResponseWriter, r *http.Request, row fileRow, cache string) {
+// thumbRef names the file whose smaller copy may be asked for.
+type thumbRef struct{ tenantID, id string }
+
+// stream sends the picture, or with ?w= its smaller copy (thumb.go).
+func (s *Service) stream(w http.ResponseWriter, r *http.Request, ref thumbRef, row fileRow, cache string) {
+	want := r.URL.Query().Get("w")
+	size, small := thumbSizes[want]
 	etag := `"` + hex.EncodeToString(row.SHA[:12]) + `"`
+	if small {
+		etag = `"` + hex.EncodeToString(row.SHA[:12]) + "-w" + want + `"`
+	}
 	h := w.Header()
 	h.Set("ETag", etag)
 	h.Set("Cache-Control", cache)
@@ -390,7 +408,13 @@ func (s *Service) stream(w http.ResponseWriter, r *http.Request, row fileRow, ca
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	rc, size, err := s.store.Get(r.Context(), row.Key)
+	if small {
+		if b, ok := s.thumb(r.Context(), row, thumbKey(ref.id, ref.tenantID, want), size); ok {
+			writeBytes(w, r, b)
+			return
+		}
+	}
+	rc, length, err := s.store.Get(r.Context(), row.Key)
 	if err != nil {
 		s.log.ErrorContext(r.Context(), "file object missing", slog.String("key", row.Key), slog.Any("err", err))
 		writeNotFound(w, r)
@@ -398,7 +422,7 @@ func (s *Service) stream(w http.ResponseWriter, r *http.Request, row fileRow, ca
 	}
 	defer func() { _ = rc.Close() }()
 	h.Set("Content-Type", row.ContentType)
-	h.Set("Content-Length", strconv.FormatInt(size, 10))
+	h.Set("Content-Length", strconv.FormatInt(length, 10))
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
 		_, _ = io.Copy(w, rc)

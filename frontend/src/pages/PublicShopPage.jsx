@@ -21,6 +21,11 @@ const WIDTH = 'mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8';
 const FIELD =
   'h-10 rounded-lg border border-input bg-card text-sm focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none';
 
+// Products per page: six rows of two on a phone, whole rows of two, four or
+// five on wider screens. "Show more products" asks for the next page.
+const pageSize = () => (window.matchMedia('(min-width: 640px)').matches ? 20 : 12);
+const FIRST_ROW = 5; // pictures on screen when the page opens
+
 async function getJson(url, signal) {
   const res = await fetch(url, { signal });
   if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
@@ -28,7 +33,8 @@ async function getJson(url, signal) {
 }
 
 // useShop loads the shop's header, categories, featured products and the
-// tenant's other stores. Only the header is needed to show the page.
+// tenant's other stores, all at once. Only the header is needed to show the
+// page; the rest appears as it arrives.
 function useShop(api, onMissing) {
   const [state, setState] = useState({ shop: null, failed: false });
   const [extras, setExtras] = useState({ categories: [], featured: [], stores: [] });
@@ -42,6 +48,7 @@ function useShop(api, onMissing) {
     const ctl = new AbortController();
     const optional = (url) => getJson(url, ctl.signal).catch(() => null);
     (async () => {
+      const more = Promise.all([optional(`${api}/categories`), optional(`${api}/featured`), optional('/api/public/shops')]);
       try {
         const [store, tenant] = await Promise.all([getJson(api, ctl.signal), optional('/api/public/tenant-info')]);
         if (ctl.signal.aborted) return;
@@ -50,11 +57,7 @@ function useShop(api, onMissing) {
         const shop = { ...store, storeName: store.name, name: tenant?.name || store.name, logo: store.logo || tenant?.logoUrl };
         setState({ shop, failed: false });
         if (!shop.isPublicEnabled) return;
-        const [categories, featured, stores] = await Promise.all([
-          optional(`${api}/categories`),
-          optional(`${api}/featured`),
-          optional('/api/public/shops'),
-        ]);
+        const [categories, featured, stores] = await more;
         if (ctl.signal.aborted) return;
         setExtras({ categories: categories || [], featured: featured || [], stores: stores?.stores || [] });
       } catch (err) {
@@ -73,20 +76,21 @@ function useShop(api, onMissing) {
   return { ...state, ...extras, retry };
 }
 
-// useProducts loads the products for the filters, a page at a time.
-function useProducts(api, enabled, { query, categoryId, sort }) {
+// useProducts loads the products for the filters, a page at a time. The
+// first page is asked for together with the shop's header, not after it.
+function useProducts(api, { query, categoryId, sort }) {
+  const [limit] = useState(pageSize); // the same for every page of the list
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState({ key: null, items: [], total: 0, page: 0, pages: 0, failed: false });
   const [loadingMore, setLoadingMore] = useState(false);
 
-  const params = new URLSearchParams({ sort });
+  const params = new URLSearchParams({ sort, limit });
   if (query) params.set('search', query);
   if (categoryId) params.set('categoryId', categoryId);
   const url = `${api}/products?${params}`;
   const key = `${attempt} ${url}`;
 
   useEffect(() => {
-    if (!enabled) return undefined;
     const ctl = new AbortController();
     getJson(url, ctl.signal)
       .then((d) => setData({ key, items: d.data || [], total: d.pagination.total, page: 1, pages: d.pagination.totalPages, failed: false }))
@@ -94,7 +98,7 @@ function useProducts(api, enabled, { query, categoryId, sort }) {
         if (!ctl.signal.aborted) setData({ key, items: [], total: 0, page: 0, pages: 0, failed: true });
       });
     return () => ctl.abort();
-  }, [enabled, key, url]);
+  }, [key, url]);
 
   const loadMore = async () => {
     setLoadingMore(true);
@@ -264,7 +268,7 @@ function SkeletonGrid() {
     <div className={GRID} role="status" aria-label="Loading products">
       {Array.from({ length: 10 }, (_, i) => (
         <div key={i} className="overflow-hidden rounded-2xl border bg-card">
-          <div className="aspect-square animate-pulse bg-muted" />
+          <div className="aspect-[4/3] animate-pulse bg-muted" />
           <div className="space-y-2 p-4">
             <div className="h-3 w-1/2 animate-pulse rounded bg-muted" />
             <div className="h-4 w-4/5 animate-pulse rounded bg-muted" />
@@ -404,7 +408,7 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
 
   const { shop, failed, categories, featured, stores, retry } = useShop(api, onMissing);
   const open = !!shop?.isPublicEnabled;
-  const list = useProducts(api, open, { query, categoryId, sort });
+  const list = useProducts(api, { query, categoryId, sort });
 
   const closeProduct = () => {
     if (navState?.fromList) navigate(-1);
@@ -568,12 +572,15 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
           ) : list.items.length > 0 ? (
             <>
               <div className={cn(GRID, 'transition-opacity', list.loading && 'opacity-50')} aria-busy={list.loading}>
-                {list.items.map((p) => (
-                  <ProductCard key={p.id} product={p} to={productPath(p)} />
+                {list.items.map((p, i) => (
+                  <ProductCard key={p.id} product={p} to={productPath(p)} first={i < FIRST_ROW} />
                 ))}
               </div>
               {list.page < list.pages && !list.loading && (
                 <div className="mt-8 flex flex-col items-center gap-3">
+                  <p className="text-sm text-muted-foreground">
+                    Showing {list.items.length} of {list.total} products
+                  </p>
                   <Button variant="outline" size="lg" onClick={list.loadMore} disabled={list.loadingMore}>
                     {list.loadingMore ? 'Loading…' : 'Show more products'}
                   </Button>

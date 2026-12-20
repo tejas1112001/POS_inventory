@@ -1,5 +1,6 @@
 import { Package } from "lucide-react";
 import { initials } from "@/lib/format";
+import { thumb } from "@/lib/thumb";
 import { cn } from "@/lib/utils";
 import { AuthImage } from "./auth-image";
 
@@ -13,6 +14,8 @@ const TONES = [
 ];
 const toneFor = (name = "") => TONES[[...name].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % TONES.length];
 
+// The whole picture is shown on white, never cropped; fit="cover" is for
+// people's pictures in a circle. Only a small copy is downloaded.
 export function ProductImage({
   name,
   color,
@@ -21,6 +24,7 @@ export function ProductImage({
   size = 40,
   className,
   rounded = "rounded-md",
+  fit = "contain",
 }) {
   // No picture: a soft tile with the initials; large tiles (the checkout
   // grid passes size 0) show a product icon with the initials under it.
@@ -49,10 +53,10 @@ export function ProductImage({
   if (!src) return initialsBox;
   return (
     <AuthImage
-      src={src}
+      src={thumb(src, size > 0 && size <= 80 ? 160 : 480)}
       alt={alt || name}
       title={name}
-      className={cn("shrink-0 object-cover", rounded, className)}
+      className={cn("shrink-0", fit === "cover" ? "object-cover" : "bg-white object-contain", rounded, className)}
       style={size ? { width: size, height: size } : undefined}
       fallback={initialsBox}
     />

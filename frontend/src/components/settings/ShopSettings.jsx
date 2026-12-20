@@ -58,9 +58,12 @@ function timeZones(current) {
   try {
     list = Intl.supportedValuesOf('timeZone');
   } catch {
-    list = ['Asia/Kolkata', 'UTC'];
+    list = ['UTC'];
   }
-  return current && !list.includes(current) ? [current, ...list] : list;
+  // Browsers list India as Asia/Calcutta, its old name. Always offer the
+  // name shops use, so it can be chosen again after picking another zone.
+  if (current !== 'Asia/Calcutta') list = list.filter((z) => z !== 'Asia/Calcutta');
+  return [...new Set([...list, 'Asia/Kolkata', ...(current ? [current] : [])])].sort();
 }
 
 function withCurrent(values, current) {

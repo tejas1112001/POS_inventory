@@ -11,6 +11,7 @@ import FormStepper from '../components/forms/FormStepper';
 import { useFormWizard } from '../hooks/useFormWizard';
 import { usePermission } from '../context/PermissionContext';
 import { api } from '../services/api';
+import { loadLists } from '../services/lists';
 import { currencySymbol, formatCurrency, formatDate, todayInShop } from '@/lib/format';
 import { newIdempotencyKey } from '@/lib/checkout';
 import { COLLECT_METHODS, methodLabel } from '@/lib/payments';
@@ -94,9 +95,7 @@ export default function AddSalesReturn() {
 
   useEffect(() => {
     if ((mode !== 'unlinked' && settlement !== 'exchange') || lookups.products.length) return;
-    Promise.all([api.get('/api/customers'), api.get('/api/stores'), api.get('/api/products')])
-      .then(([customers, stores, products]) => setLookups({ customers: customers || [], stores: stores || [], products: products || [] }))
-      .catch(() => {});
+    loadLists(['/api/customers', '/api/stores', '/api/products']).then(([customers, stores, products]) => setLookups({ customers, stores, products }));
   }, [mode, settlement, lookups.products.length]);
 
   useEffect(() => {

@@ -87,7 +87,7 @@ func (a *API) Mount(rt *rbac.Router) {
 		t, _ := tenancy.TenantFrom(r.Context())
 		return t.ID
 	})
-	wrap := func(h http.HandlerFunc) http.HandlerFunc { return byIP(byTenant(h)).ServeHTTP }
+	wrap := func(h http.HandlerFunc) http.HandlerFunc { return byIP(byTenant(httpx.Compress(h))).ServeHTTP }
 	pub := rbac.Public()
 	rt.Handle(http.MethodGet, "/public/home", pub, wrap(a.home))
 	rt.Handle(http.MethodGet, "/public/shops", pub, wrap(a.shops))

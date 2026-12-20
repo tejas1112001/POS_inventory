@@ -113,7 +113,8 @@ export default function EntityForm({
           }
 
           if (field.type === 'select') {
-            const options = normalizeOptions(field.options);
+            // field.options may be a function of the values (a category's sub-categories).
+            const options = normalizeOptions(typeof field.options === 'function' ? field.options(formData) : field.options);
             return (
               <div key={field.name}>
                 <label htmlFor={`ef-${field.name}`} className="block text-sm font-medium text-gray-700 mb-1">
@@ -180,7 +181,7 @@ export default function EntityForm({
                 )}
                 {value && (
                   <div className="mt-3 flex items-center space-x-3">
-                    <AuthImage src={value} alt="Preview" className="w-16 h-16 rounded-lg object-cover border border-gray-300" />
+                    <AuthImage src={value} alt="Preview" className="w-16 h-16 rounded-lg bg-white object-contain border border-gray-300" />
                     <button
                       type="button"
                       className="text-sm text-red-600 hover:text-red-700"

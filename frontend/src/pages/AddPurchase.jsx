@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import QuickAddDialog from '../components/forms/QuickAddDialog';
 import { supplierConfig } from './recordConfigs';
 import { api } from '../services/api';
+import { loadLists } from '../services/lists';
 import { todayInShop } from '@/lib/format';
 import { beep, findByCode } from '@/lib/scan';
 import { useScanner } from '@/hooks/useScanner';
@@ -39,18 +40,10 @@ const AddPurchase = () => {
   }, []);
 
   const fetchOptions = async () => {
-  try {
-    const [suppliersResponse, productsResponse, storesResponse] = await Promise.all([
-      api.get('/api/suppliers'),
-      api.get('/api/products'), 
-      api.get('/api/stores')
-    ]);
-    setSuppliers(suppliersResponse);
-    setProducts(productsResponse);
-    setStores(storesResponse);
-  } catch (error) {
-    console.error('Error fetching options:', error);
-  }
+  const [supplierList, productList, storeList] = await loadLists(['/api/suppliers', '/api/products', '/api/stores']);
+  setSuppliers(supplierList);
+  setProducts(productList);
+  setStores(storeList);
 };
   const handleSupplierCreated = (newSupplier) => {
     setSuppliers(prevSuppliers => [...prevSuppliers, newSupplier]);

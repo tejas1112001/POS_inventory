@@ -291,3 +291,61 @@ func TestPOSVariantDimensions(t *testing.T) {
 	}
 	require.Equal(t, 2, seen)
 }
+
+// A supplier's name is taken once, whatever its capitals and spaces
+// (migration 00048), also when two requests save it at the same moment.
+func TestSupplierNameTaken(t *testing.T) {
+	l := billingTenant(t, "supname-shop")
+	tok, _ := ownerLogin(t, l)
+	host := tenants[l].Host
+	call := func(method, path string, body any) resp {
+		return do(t, rq{method: method, host: host, path: path, token: tok, body: body})
+	}
+	body := func(name string) map[string]any { return map[string]any{"name": name, "phone": "9800000002"} }
+	first := call("POST", "/api/suppliers", body("  ABC   Traders "))
+	require.Equal(t, 201, first.Code, first.Raw)
+	require.Equal(t, "ABC Traders", first.Body["name"])
+	firstPath := "/api/suppliers/" + jsonID(first.Body["id"].(float64))
+
+	refused := func(r resp) {
+		t.Helper()
+		require.Equal(t, 409, r.Code, r.Raw)
+		require.Equal(t, `A supplier named "ABC Traders" already exists.`, r.Body["error"])
+		require.Equal(t, r.Body["error"], r.Body["fields"].(map[string]any)["name"])
+	}
+	for _, n := range []string{"ABC Traders", "abc traders", " ABC Traders ", "Abc\tTRADERS", "ABC\u00a0Traders"} {
+		refused(call("POST", "/api/suppliers", body(n)))
+	}
+	other := call("POST", "/api/suppliers", body("ABC Traders Pune"))
+	require.Equal(t, 201, other.Code, other.Raw)
+	otherPath := "/api/suppliers/" + jsonID(other.Body["id"].(float64))
+	refused(call("PUT", otherPath, body("abc TRADERS")))
+
+	// A supplier keeps its own name on an edit, in other capitals too.
+	own := call("PUT", firstPath, body("Abc Traders"))
+	require.Equal(t, 200, own.Code, own.Raw)
+	require.Equal(t, "Abc Traders", own.Body["name"])
+
+	// Inactive suppliers still hold their name; deleted ones do not.
+	in := body("Abc Traders")
+	in["status"] = "Inactive"
+	require.Equal(t, 200, call("PUT", firstPath, in).Code)
+	require.Contains(t, call("POST", "/api/suppliers", body("ABC traders")).Body["error"], "(it is inactive)")
+	require.Equal(t, 204, call("DELETE", firstPath, nil).Code)
+	require.Equal(t, 201, call("POST", "/api/suppliers", body("ABC traders")).Code)
+
+	// Another shop has its own names.
+	tokA, _ := ownerLogin(t, "a")
+	r := do(t, rq{method: "POST", host: tenants["a"].Host, path: "/api/suppliers", token: tokA, body: body("ABC Traders Pune")})
+	require.Equal(t, 201, r.Code, r.Raw)
+
+	codes := make(chan int, 6)
+	for range cap(codes) {
+		go func() { codes <- call("POST", "/api/suppliers", body("Race Supplies")).Code }()
+	}
+	n := map[int]int{}
+	for range cap(codes) {
+		n[<-codes]++
+	}
+	require.Equal(t, map[int]int{201: 1, 409: 5}, n)
+}

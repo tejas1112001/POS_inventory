@@ -8,7 +8,10 @@ import Toaster from '../shared/toast/Toaster';
 // /product/..., /shop/...) and the staff app (sign-in and back office,
 // every other path). Shop visitors never download the staff code.
 const StaffApp = lazy(() => import('./App'));
-const PublicShopPage = lazy(() => import('./pages/PublicShopPage'));
+const loadShopPage = () => import('./pages/PublicShopPage');
+const PublicShopPage = lazy(loadShopPage);
+// On a shop address its code loads now, not after /api/public/home answers.
+if (/^\/($|product\/|shop\/)/.test(window.location.pathname)) loadShopPage().catch(() => {});
 
 const LOGIN = { homePage: 'login' };
 

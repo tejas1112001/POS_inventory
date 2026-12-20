@@ -462,7 +462,8 @@ export default function POS() {
               }}
             />
             <Select value={selectedStore} onValueChange={changeStore} disabled={stores.length === 0}>
-              <SelectTrigger className="h-10 w-full sm:w-[170px]" aria-label="Store">
+              {/* Phones: store, customer and Add customer share one row. */}
+              <SelectTrigger className="h-10 w-[34%] min-w-0 shrink-0 max-sm:gap-1 max-sm:px-2.5 sm:w-[170px]" aria-label="Store">
                 <SelectValue placeholder="Select store" />
               </SelectTrigger>
               <SelectContent>
@@ -475,7 +476,7 @@ export default function POS() {
             </Select>
             <div className="flex min-w-0 flex-1 gap-2 lg:w-[310px] lg:flex-none">
               <Select value={String(selectedCustomer || '')} onValueChange={setSelectedCustomer}>
-                <SelectTrigger className="h-10 min-w-0 flex-1" aria-label="Customer">
+                <SelectTrigger className="h-10 min-w-0 flex-1 max-sm:gap-1 max-sm:px-2.5" aria-label="Customer">
                   <SelectValue placeholder="Select customer" />
                 </SelectTrigger>
                 <SelectContent>
@@ -486,7 +487,7 @@ export default function POS() {
                   ))}
                 </SelectContent>
               </Select>
-              <Button variant="outline" className="h-10 shrink-0" onClick={() => setShowCustomerForm(true)}>
+              <Button variant="outline" className="h-10 shrink-0 max-sm:w-10 max-sm:px-0" onClick={() => setShowCustomerForm(true)}>
                 <UserPlus className="size-4" aria-hidden="true" /> <span className="hidden sm:inline">Add new</span>
                 <span className="sr-only sm:hidden">Add customer</span>
               </Button>

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../services/api';
+import { loadLists } from '../../services/lists';
 import { useShopSettings } from '../../hooks/useShopSettings';
 import { formatCurrency, todayInShop } from '../../lib/format';
 import { dateProblems } from '../../lib/productDates';
@@ -8,15 +9,19 @@ import EntityForm from './EntityForm';
 import ProductUnitsEditor from './ProductUnitsEditor';
 import { unitRowsFromProduct, unitsPayload, unitsProblem } from '../../lib/productUnits';
 
-const buildSelectOptions = (items = [], labelKey = 'name') => {
+// current is the product's own choice: it stays in the list when the list
+// does not have it (deleted since, or not this user's to see), so the form
+// never shows "Select" for a value it still holds.
+const buildSelectOptions = (items = [], current = '', currentName = '') => {
+  const known = !current || items.some((item) => String(item.id) === String(current));
   return [
     { label: 'Select', value: '' },
-    ...items.map((item) => ({
-      label: item[labelKey],
-      value: item.id || item._id,
-    })),
+    ...(known ? [] : [{ label: currentName || 'Current choice', value: current }]),
+    ...items.map((item) => ({ label: item.name, value: item.id })),
   ];
 };
+
+const categoryOf = (sub) => String(sub.category_id ?? sub.categoryId);
 
 // The date rules on an edit (only single products show the dates).
 const editDateProblems = (v) =>
@@ -82,7 +87,7 @@ const buildVariantsPayload = (product, values) => {
       const existingInventories = Array.isArray(variants[0].inventories)
         ? [...variants[0].inventories]
         : [];
-      const index = existingInventories.findIndex(inv => inv.storeId === updatedInventory.storeId);
+      const index = existingInventories.findIndex((inv) => String(inv.storeId) === String(updatedInventory.storeId));
       if (index >= 0) {
         existingInventories[index] = { ...existingInventories[index], ...updatedInventory };
       } else {
@@ -101,36 +106,22 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
     brands: [],
     units: [],
     stores: [],
+    subCategories: [],
+    suppliers: [],
   });
   const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState(null);
   const { settings } = useShopSettings();
   const pricesIncludeTax = settings?.pricesIncludeTax;
 
   useEffect(() => {
     let isActive = true;
     const fetchOptions = async () => {
-      try {
-        setIsLoading(true);
-        const [categories, brands, units, stores] = await Promise.all([
-          api.get('/api/categories'),
-          api.get('/api/brands'),
-          api.get('/api/units'),
-          api.get('/api/stores'),
-        ]);
-        if (!isActive) return;
-        setOptions({
-          categories,
-          brands,
-          units,
-          stores,
-        });
-      } catch (error) {
-        if (!isActive) return;
-        setLoadError('Unable to load product options. Please try again.');
-      } finally {
-        if (isActive) setIsLoading(false);
-      }
+      const [categories, brands, units, stores, subCategories, suppliers] = await loadLists([
+        '/api/categories', '/api/brands', '/api/units', '/api/stores', '/api/sub-categories', '/api/suppliers',
+      ]);
+      if (!isActive) return;
+      setOptions({ categories, brands, units, stores, subCategories, suppliers });
+      setIsLoading(false);
     };
 
     fetchOptions();
@@ -139,18 +130,21 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
     };
   }, []);
 
-  const variants = getProductVariants(product);
-  const primaryVariant = variants[0] || {};
-  const inventories = getInventories(primaryVariant);
-  const primaryInventory = inventories[0] || {};
+  // Kept between renders: new objects here would be new starting values,
+  // and the form would drop what the user has chosen so far.
+  const primaryVariant = useMemo(() => getProductVariants(product)[0] || {}, [product]);
+  const inventories = useMemo(() => getInventories(primaryVariant), [primaryVariant]);
   const isSingle = product?.productType === 'single';
 
-  const initialValues = useMemo(
-    () => ({
+  const initialValues = useMemo(() => {
+    const primaryInventory = inventories[0] || {};
+    return {
       name: product?.name || '',
       description: product?.description || '',
       status: product?.status || 'Active',
       categoryId: product?.categoryId || '',
+      subCategoryId: product?.subCategoryId || '',
+      supplierId: product?.supplierId || '',
       brandId: product?.brandId || '',
       unitId: product?.unitId || '',
       sellingType: product?.sellingType || '',
@@ -174,9 +168,8 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
       expiryDate: primaryVariant?.expiryDate || '',
       allowFraction: String(!!product?.allowFraction),
       units: unitRowsFromProduct(product), // H3: other units
-    }),
-    [product, primaryVariant, primaryInventory]
-  );
+    };
+  }, [product, primaryVariant, inventories]);
 
   const fields = useMemo(() => {
     const baseFields = [
@@ -197,19 +190,36 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
         name: 'categoryId',
         label: 'Category',
         type: 'select',
-        options: buildSelectOptions(options.categories),
+        options: buildSelectOptions(options.categories, product?.categoryId, product?.category),
+        // A sub-category belongs to one category, so a new category clears it.
+        alsoSet: () => ({ subCategoryId: '' }),
+      },
+      {
+        name: 'subCategoryId',
+        label: 'Sub-category',
+        type: 'select',
+        options: (v) => {
+          const same = String(v.categoryId) === String(product?.categoryId ?? '');
+          return buildSelectOptions(options.subCategories.filter((s) => categoryOf(s) === String(v.categoryId)), same ? product?.subCategoryId : '', product?.subCategory);
+        },
       },
       {
         name: 'brandId',
         label: 'Brand',
         type: 'select',
-        options: buildSelectOptions(options.brands),
+        options: buildSelectOptions(options.brands, product?.brandId, product?.brand),
+      },
+      {
+        name: 'supplierId',
+        label: 'Supplier',
+        type: 'select',
+        options: buildSelectOptions(options.suppliers, product?.supplierId, product?.supplier),
       },
       {
         name: 'unitId',
         label: 'Unit',
         type: 'select',
-        options: buildSelectOptions(options.units),
+        options: buildSelectOptions(options.units, product?.unitId, product?.unit),
       },
       {
         // H3: part units (1.25 kg). Turning it off is refused while stock is in part units.
@@ -343,7 +353,12 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
         label: 'Store',
         type: 'select',
         required: true,
-        options: buildSelectOptions(options.stores),
+        options: buildSelectOptions(options.stores, inventories[0]?.storeId),
+        // The quantity and alert shown are the chosen store's.
+        alsoSet: (v) => {
+          const at = inventories.find((inv) => String(inv.storeId) === String(v));
+          return { quantity: at?.qty ?? 0, quantityAlert: at?.quantityAlert ?? 0 };
+        },
       },
       {
         name: 'quantity',
@@ -373,7 +388,7 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
         },
       },
     ];
-  }, [options, isSingle, pricesIncludeTax]);
+  }, [options, isSingle, pricesIncludeTax, product, inventories]);
 
   const handleSubmit = (values) => {
     if (!product?.id) {
@@ -396,7 +411,7 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
       description: values.description || '',
       status: values.status || product.status || 'Active',
       categoryId: values.categoryId || null,
-      subCategoryId: product.subCategoryId || null,
+      subCategoryId: values.subCategoryId || null,
       brandId: values.brandId || null,
       unitId: values.unitId || null,
       productType: product.productType,
@@ -409,7 +424,7 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
       barcodeSymbology: values.barcodeSymbology || product.barcodeSymbology || null,
       sellingType: values.sellingType || null,
       image: values.image || null,
-      supplierId: product.supplierId || null,
+      supplierId: values.supplierId || null,
       slug: values.slug || null,
       allowFraction: values.allowFraction === 'true',
       // Sent only when the product came with its units: left out, the
@@ -429,10 +444,6 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
 
   if (isLoading) {
     return <div className="text-sm text-gray-600">Loading product options...</div>;
-  }
-
-  if (loadError) {
-    return <div className="text-sm text-red-600">{loadError}</div>;
   }
 
   return (

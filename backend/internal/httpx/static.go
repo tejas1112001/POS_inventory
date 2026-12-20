@@ -20,6 +20,7 @@ import (
 type SPA struct {
 	fsys    fs.FS
 	noindex func(urlPath string) bool
+	gzipped http.Handler // serve behind Compress
 }
 
 // WithNoindex makes page responses for paths where fn is true carry
@@ -49,7 +50,9 @@ func NewSPA(dir string) (*SPA, error) {
 	if _, err := fs.Stat(root.FS(), "index.html"); err != nil {
 		return nil, errors.New("static: index.html missing in " + dir)
 	}
-	return &SPA{fsys: root.FS()}, nil
+	s := &SPA{fsys: root.FS()}
+	s.gzipped = Compress(http.HandlerFunc(s.serve))
+	return s, nil
 }
 
 // Has reports whether urlPath (like "/favicon.svg") is a file in the build.
@@ -62,7 +65,9 @@ func (s *SPA) Has(urlPath string) bool {
 	return err == nil && !st.IsDir()
 }
 
-func (s *SPA) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (s *SPA) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.gzipped.ServeHTTP(w, r) }
+
+func (s *SPA) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		WriteError(w, r, apperr.NotFound())
 		return

@@ -11,6 +11,7 @@ import StoreModal from '../components/forms/StoreModal';
 import { usePos } from '../hooks/usePos';
 import { usePermission } from '../hooks/usePermission';
 import { api } from '../services/api';
+import { loadLists } from '../services/lists';
 import { useShopSettings } from '../hooks/useShopSettings';
 import { useModules } from '../hooks/useModules';
 import { formatCurrency, todayInShop } from '../lib/format';
@@ -70,6 +71,7 @@ function PickField({ id, label, required, value, onChange, items, placeholder = 
 
 const AddProduct = () => {
   const [showStoreModal, setShowStoreModal] = useState(false);
+  const [storeId, setStoreId] = useState('');
   // "+ Add New" next to Category, Sub Category, Brand and Unit: which
   // quick-add popup is open (null: none). The new record is selected.
   const [quickAdd, setQuickAdd] = useState(null);
@@ -140,24 +142,15 @@ const AddProduct = () => {
 
   useEffect(() => {
     const fetchOptions = async () => {
-      try {
-        const [catsResponse, brandsResponse, unitsResponse, storesResponse, subCatsResponse, suppliersResponse] = await Promise.all([
-          api.get('/api/categories'),
-          api.get('/api/brands'),
-          api.get('/api/units'),
-          api.get('/api/stores'),
-          api.get('/api/sub-categories'),
-          api.get('/api/suppliers')
-        ]);
-        setCategories(catsResponse);
-        setBrands(brandsResponse);
-        setUnits(unitsResponse);
-        setStores(storesResponse);
-        setSubCategories(subCatsResponse);
-        setSuppliers(suppliersResponse);
-      } catch (error) {
-        console.error('Error fetching options:', error);
-      }
+      const [cats, brandList, unitList, storeList, subCats, supplierList] = await loadLists([
+        '/api/categories', '/api/brands', '/api/units', '/api/stores', '/api/sub-categories', '/api/suppliers',
+      ]);
+      setCategories(cats);
+      setBrands(brandList);
+      setUnits(unitList);
+      setStores(storeList);
+      setSubCategories(subCats);
+      setSuppliers(supplierList);
     };
     fetchOptions();
   }, []);
@@ -203,6 +196,7 @@ const AddProduct = () => {
   };
   const handleStoreCreated = (newStore) => {
     setStores(prevStores => [...prevStores, newStore]);
+    setStoreId(String(newStore.id));
     setShowStoreModal(false);
   };
   const handleSubmit = async (e) => {
@@ -291,7 +285,8 @@ const AddProduct = () => {
         createdBy: data.createdBy,
         discountType: data.discountType || null,
         discountValue: data.discountType ? data.discountValue : null,
-        warranties: data.warranties,
+        // The chosen warranty (data.warranties is only the tick box that shows it).
+        warranties: data.warranty || null,
         barcodeSymbology: data.barcodeSymbology,
         sellingType: data.sellingType,
         image: data.image,
@@ -357,7 +352,10 @@ const AddProduct = () => {
   return (
     <FormPageLayout>
 
-      <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit} onInput={(e) => checkMrp(e.currentTarget)} onChange={(e) => checkMrp(e.currentTarget)} noValidate>
+      {/* Only onChange, never onInput: a dropdown sends "input" before "change".
+          Saving state on "input" drew the form again in between, which put the
+          dropdown back to its old value before its own onChange could read it. */}
+      <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit} onChange={(e) => checkMrp(e.currentTarget)} noValidate>
         <FormCard>
           <FormBody>
             <FormStepper
@@ -384,6 +382,9 @@ const AddProduct = () => {
               </div>
                 <select 
                   name="storeId" 
+                  aria-label="Store"
+                  value={storeId}
+                  onChange={(e) => setStoreId(e.target.value)}
                   className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500"
                   required
                 >
@@ -801,20 +802,26 @@ const AddProduct = () => {
             ) : (
               <div>
                 <div className="mb-6">
-                  <label className="block text-sm font-medium text-gray-700 mb-3">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
                     Variant Attribute
                   </label>
-                  <div className="flex items-center">
-                    <select className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500">
-                      <option>Choose</option>
-                      <option>Color</option>
-                      <option>Size</option>
-                      <option>Material</option>
-                    </select>
-                    <button className="ml-3 p-2 bg-primary bg-primary-gradient text-primary-foreground rounded-lg hover:brightness-95">
-                      <PlusCircleIcon className="w-5 h-5" />
-                    </button>
-                  </div>
+                  {/* Fills the Variation column of both rows below. */}
+                  <select
+                    aria-label="Variant attribute"
+                    defaultValue=""
+                    onChange={(e) => {
+                      for (const i of [1, 2]) {
+                        const input = e.target.form?.elements.namedItem(`variantAttribute${i}`);
+                        if (input) input.value = e.target.value;
+                      }
+                    }}
+                    className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                  >
+                    <option value="">Choose</option>
+                    <option value="Color">Color</option>
+                    <option value="Size">Size</option>
+                    <option value="Material">Material</option>
+                  </select>
                 </div>
                 
                 <div className="pos-table-wrap">

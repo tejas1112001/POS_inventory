@@ -45,7 +45,7 @@ export default function InvoiceList({ invoices }) {
         size: 200,
         cell: ({ row }) => (
           <div className="flex items-center gap-3">
-            <ProductImage name={row.original.customer?.name} src={row.original.customer?.avatar} size={32} rounded="rounded-full" />
+            <ProductImage name={row.original.customer?.name} src={row.original.customer?.avatar} size={32} rounded="rounded-full" fit="cover" />
             <span>{row.original.customer?.name}</span>
           </div>
         ),

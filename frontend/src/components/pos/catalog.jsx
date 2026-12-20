@@ -50,8 +50,9 @@ export function ProductTile({ product, lockedByOther: locked, onPick, inCart = 0
         disabled={disabled}
         className="group flex h-full w-full flex-col overflow-hidden rounded-xl border bg-card text-left shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-primary/50 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-55"
       >
-        <div className="relative aspect-[4/3] w-full bg-muted/60">
-          <ProductImage name={product.name} src={product.image} className="!h-full !w-full rounded-none text-lg" size={0} />
+        {/* One picture height for every card, so rows line up. */}
+        <div className="relative h-24 w-full shrink-0 border-b bg-white sm:h-28">
+          <ProductImage name={product.name} src={product.image} className={cn('!h-full !w-full text-lg', product.image && 'p-2')} rounded="rounded-none" size={0} />
           {variants.length > 1 && (
             <span className="absolute top-1.5 left-1.5 rounded-md bg-card px-1.5 py-0.5 text-[11px] font-semibold text-foreground shadow-xs">
               {variants.length} options
@@ -78,7 +79,9 @@ export function ProductTile({ product, lockedByOther: locked, onPick, inCart = 0
           <div className="mt-auto flex items-end justify-between gap-1 pt-1">
             <span className="min-w-0">
               <span className="block font-bold tabular-nums text-foreground">{formatCurrency(product.price)}</span>
-              {stock > LOW ? <span className="block text-[11px] font-semibold text-success">In stock</span> : <StockBadge qty={stock} />}
+              <span className="flex h-5 items-center">
+                {stock > LOW ? <span className="text-[11px] font-semibold text-success">In stock</span> : <StockBadge qty={stock} />}
+              </span>
             </span>
             {!disabled && (
               <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary bg-primary-gradient text-primary-foreground shadow-xs transition-transform duration-150 group-hover:scale-105" aria-hidden="true">

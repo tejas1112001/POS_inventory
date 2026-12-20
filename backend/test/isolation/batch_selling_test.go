@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -16,7 +17,7 @@ import (
 // receiveBatches stocks a tracked product through a purchase receipt.
 func receiveBatches(t *testing.T, l, tok string, p stocked, store float64, bs ...map[string]any) {
 	t.Helper()
-	sup := createSupplier(t, l, tok, fmt.Sprintf("Sup %s %d", p.sku, len(bs)))
+	sup := createSupplier(t, l, tok, "Sup "+p.sku+" "+uuid.NewString()) // a name is taken once (00048)
 	total := 0
 	for _, b := range bs {
 		total += b["quantity"].(int)
