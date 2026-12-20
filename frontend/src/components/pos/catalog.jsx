@@ -4,8 +4,10 @@ import { useId, useMemo, useState } from 'react';
 import { Lock, Plus, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { AuthImage } from '@/components/shared/auth-image';
 import { ProductImage } from '@/components/shared/product-image';
 import { formatCurrency } from '@/lib/format';
+import { thumb } from '@/lib/thumb';
 import { cn } from '@/lib/utils';
 import { choose, dimensionsOf, firstSelection, valueLabel, valueState, variantFor } from '@/lib/variantPicker';
 import { productStock, variantLabel, variantStock, variantsOf } from './stock';
@@ -50,9 +52,13 @@ export function ProductTile({ product, lockedByOther: locked, onPick, inCart = 0
         disabled={disabled}
         className="group flex h-full w-full flex-col overflow-hidden rounded-xl border bg-card text-left shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-primary/50 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-55"
       >
-        {/* One picture height for every card, so rows line up. */}
-        <div className="relative h-24 w-full shrink-0 border-b bg-white sm:h-28">
-          <ProductImage name={product.name} src={product.image} className={cn('!h-full !w-full text-lg', product.image && 'p-2')} rounded="rounded-none" size={0} />
+        {/* One picture shape for every card, so rows line up. The whole photo
+            is shown; a blurred copy of it fills the space at its sides. */}
+        <div className="relative isolate aspect-square w-full shrink-0 overflow-hidden border-b bg-white">
+          {product.image && (
+            <AuthImage src={thumb(product.image, 480)} alt="" aria-hidden="true" className="absolute inset-0 -z-10 size-full scale-125 object-cover opacity-90 blur-xl" />
+          )}
+          <ProductImage name={product.name} src={product.image} className={cn('!h-full !w-full text-lg', product.image && 'bg-transparent')} rounded="rounded-none" size={0} />
           {variants.length > 1 && (
             <span className="absolute top-1.5 left-1.5 rounded-md bg-card px-1.5 py-0.5 text-[11px] font-semibold text-foreground shadow-xs">
               {variants.length} options
@@ -71,14 +77,14 @@ export function ProductTile({ product, lockedByOther: locked, onPick, inCart = 0
             </span>
           )}
         </div>
-        <div className="flex flex-1 flex-col gap-0.5 p-2.5">
-          <p className="line-clamp-2 min-h-[2.5em] text-sm leading-tight font-semibold text-navy">{product.name}</p>
+        <div className="flex flex-1 flex-col gap-0.5 p-3">
+          <p className="line-clamp-2 text-sm leading-tight font-semibold text-navy">{product.name}</p>
           {(product.category || (sameName && variants[0]?.sku)) && (
             <p className="truncate text-xs text-muted-foreground">{[product.category, sameName && variants[0]?.sku].filter(Boolean).join(' · ')}</p>
           )}
-          <div className="mt-auto flex items-end justify-between gap-1 pt-1">
+          <div className="mt-auto flex items-end justify-between gap-1 pt-1.5">
             <span className="min-w-0">
-              <span className="block font-bold tabular-nums text-foreground">{formatCurrency(product.price)}</span>
+              <span className="block text-base font-bold tabular-nums text-foreground">{formatCurrency(product.price)}</span>
               <span className="flex h-5 items-center">
                 {stock > LOW ? <span className="text-[11px] font-semibold text-success">In stock</span> : <StockBadge qty={stock} />}
               </span>
