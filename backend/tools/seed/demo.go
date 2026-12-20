@@ -57,7 +57,7 @@ func (s *seeder) upload(path, purpose string) string {
 	if path == "" {
 		return ""
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // a picture from the folder given with -images
 	if err != nil {
 		fmt.Fprintf(os.Stdout, "  picture %s skipped: %v\n", path, err)
 		return ""
@@ -847,15 +847,15 @@ func (s *seeder) campaign() {
 func printImageList() {
 	d := velunoData()
 	for _, f := range []string{"logo", "store-logo", "banner", "branch-banner"} {
-		fmt.Println("shop/" + f + ".png")
+		fmt.Fprintln(os.Stdout, "shop/"+f+".png")
 	}
 	for _, c := range d.categories {
-		fmt.Println("categories/" + fileSlug(c) + ".png")
+		fmt.Fprintln(os.Stdout, "categories/"+fileSlug(c)+".png")
 	}
 	for _, b := range d.brands {
-		fmt.Println("brands/" + fileSlug(b) + ".png")
+		fmt.Fprintln(os.Stdout, "brands/"+fileSlug(b)+".png")
 	}
 	for _, p := range d.products {
-		fmt.Println("products/" + fileSlug(p.name) + ".png")
+		fmt.Fprintln(os.Stdout, "products/"+fileSlug(p.name)+".png")
 	}
 }
