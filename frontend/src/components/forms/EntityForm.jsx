@@ -1,16 +1,7 @@
 import ImagePicker from './ImagePicker';
-import { checkImageFile } from '@/lib/imageCheck';
+import { preparePhoto } from '@/lib/imageShrink';
 import { toast } from '../../../shared/toast/store';
 import React, { useEffect, useState } from 'react';
-
-const toBase64 = (file) => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-};
 
 const normalizeOptions = (options = []) => {
   return options.map((option) => {
@@ -45,21 +36,20 @@ export default function EntityForm({
 
   // Picture problems by field: a failed check here or the server's message.
   const [fileErrors, setFileErrors] = useState({});
+  // The picture field being made ready; saving waits for it.
+  const [preparing, setPreparing] = useState('');
   const handleFileChange = async (name, file) => {
     if (!file) return; // the file window was closed: keep the picture
-    const problem = await checkImageFile(file);
+    setPreparing(name);
+    const { dataUrl, problem = '' } = await preparePhoto(file);
+    setPreparing('');
     setFileErrors((prev) => ({ ...prev, [name]: problem }));
-    if (problem) return;
-    try {
-      const base64 = await toBase64(file);
-      handleChange(name, base64);
-    } catch {
-      setFileErrors((prev) => ({ ...prev, [name]: 'The picture could not be read. Try another file.' }));
-    }
+    if (dataUrl) handleChange(name, dataUrl);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (preparing) return;
     setError(null);
     setIsSubmitting(true);
     try {
@@ -161,6 +151,7 @@ export default function EntityForm({
                   value={value}
                   saved={initialValues[field.name] || ''}
                   error={fileErrors[field.name]}
+                  busy={preparing === field.name}
                   onFile={(file) => handleFileChange(field.name, file)}
                   onRemove={() => {
                     setFileErrors((prev) => ({ ...prev, [field.name]: '' }));
@@ -230,7 +221,7 @@ export default function EntityForm({
         <button
           type="submit"
           className="inline-flex justify-center rounded-lg border border-transparent bg-primary bg-primary-gradient px-4 py-2 text-sm font-semibold text-primary-foreground hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
-          disabled={isSubmitting}
+          disabled={isSubmitting || Boolean(preparing)}
         >
           {isSubmitting ? 'Saving...' : submitLabel}
         </button>

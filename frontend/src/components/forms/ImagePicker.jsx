@@ -2,16 +2,18 @@ import { useRef } from 'react';
 import { ImagePlus, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AuthImage } from '@/components/shared/auth-image';
-import { IMAGE_ACCEPT, IMAGE_RULES_TEXT } from '@/lib/imageCheck';
+import { IMAGE_ACCEPT } from '@/lib/imageCheck';
+import { PHOTO_RULES_TEXT } from '@/lib/imageShrink';
 
 // ImagePicker: one picture with Upload, Replace and Remove, which are always
 // shown; Replace and Remove are greyed out while there is no picture. value
 // is the picture in the form, saved the one on the server: a line says when
-// they differ, because nothing changes until the form is saved.
-export default function ImagePicker({ id, label, value, saved, error, onFile, onRemove }) {
+// they differ, because nothing changes until the form is saved. busy: a
+// chosen photo is being made smaller.
+export default function ImagePicker({ id, label, value, saved, error, busy, onFile, onRemove }) {
   const input = useRef(null);
   const choose = () => input.current?.click();
-  const note = value === saved ? '' : value ? 'New image chosen. Save to keep it.' : 'The image will be removed when you save.';
+  const note = busy ? 'Preparing the photo…' : value === saved ? '' : value ? 'New image chosen. Save to keep it.' : 'The image will be removed when you save.';
   const empty = <ImagePlus className="size-7 text-gray-400" aria-hidden="true" />;
   return (
     <div role="group" aria-labelledby={`${id}-label`} aria-describedby={`${id}-rules${error ? ` ${id}-err` : ''}`}>
@@ -35,18 +37,18 @@ export default function ImagePicker({ id, label, value, saved, error, onFile, on
         </div>
         <div className="min-w-0">
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" className="max-sm:h-11" onClick={choose}>
+            <Button type="button" variant="outline" className="max-sm:h-11" onClick={choose} disabled={busy}>
               <Upload className="size-4" aria-hidden="true" /> Upload Image
             </Button>
-            <Button type="button" variant="outline" className="max-sm:h-11" onClick={choose} disabled={!value}>
+            <Button type="button" variant="outline" className="max-sm:h-11" onClick={choose} disabled={busy || !value}>
               <RefreshCw className="size-4" aria-hidden="true" /> Replace Image
             </Button>
-            <Button type="button" variant="outline" className="text-danger hover:text-danger max-sm:h-11" onClick={onRemove} disabled={!value}>
+            <Button type="button" variant="outline" className="text-danger hover:text-danger max-sm:h-11" onClick={onRemove} disabled={busy || !value}>
               <Trash2 className="size-4" aria-hidden="true" /> Remove Image
             </Button>
           </div>
           <p id={`${id}-rules`} className="mt-2 text-xs text-gray-500">
-            {IMAGE_RULES_TEXT}
+            {PHOTO_RULES_TEXT}
           </p>
           <p role="status" className="text-sm text-gray-700 empty:hidden">
             {note}

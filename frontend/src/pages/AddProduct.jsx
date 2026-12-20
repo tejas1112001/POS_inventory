@@ -21,7 +21,8 @@ import { qtyStep, roundQty } from '../lib/qty';
 import { checkWizard, formValues, stepClass } from '../lib/wizard';
 import { unitsPayload, unitsProblem } from '../lib/productUnits';
 import ProductUnitsEditor from '../components/forms/ProductUnitsEditor';
-import { checkImageFile, IMAGE_ACCEPT, IMAGE_RULES_TEXT, readAsDataUrl } from '../lib/imageCheck';
+import { IMAGE_ACCEPT } from '../lib/imageCheck';
+import { PHOTO_RULES_TEXT, preparePhoto } from '../lib/imageShrink';
 import {
   ArrowLeftIcon,
   ArrowPathIcon,
@@ -124,6 +125,8 @@ const AddProduct = () => {
   const [selectedImages, setSelectedImages] = useState([]);
   // The picture's problem: a failed check here or the server's message.
   const [imageError, setImageError] = useState('');
+  // A chosen photo is being made ready; saving waits for it.
+  const [imageBusy, setImageBusy] = useState(false);
   const [suppliers, setSuppliers] = useState([]);
   const [customFields, setCustomFields] = useState({
     warranties: false,
@@ -201,6 +204,7 @@ const AddProduct = () => {
   };
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (imageBusy) return;
     if (!checkWizard(e.target, goToStep)) return;
     if (unitsError) {
       goToStep(1);
@@ -320,25 +324,18 @@ const AddProduct = () => {
     }
 };
 
-  // One picture per product (the server keeps one). It is checked here
-  // with the server's rules, each failed rule with its own message.
+  // One picture per product (the server keeps one). A photo over the
+  // server's limits is made smaller; what cannot be used gets a message.
   const handleImageUpload = async (e) => {
     const input = e.target;
     const file = input.files?.[0];
     input.value = ''; // choosing the same file again re-runs the checks
     if (!file) return;
-    const problem = await checkImageFile(file);
-    if (problem) {
-      setImageError(problem);
-      return;
-    }
-    try {
-      const dataUrl = await readAsDataUrl(file);
-      setImageError('');
-      setSelectedImages([dataUrl]);
-    } catch {
-      setImageError('The picture could not be read. Try another file.');
-    }
+    setImageBusy(true);
+    const { dataUrl, problem = '' } = await preparePhoto(file);
+    setImageBusy(false);
+    setImageError(problem);
+    if (dataUrl) setSelectedImages([dataUrl]);
   };
 
   const removeImage = (index) => {
@@ -972,15 +969,16 @@ const AddProduct = () => {
                 <div className="flex flex-col items-center justify-center pt-5 pb-6">
                   <PlusCircleIcon className="w-8 h-8 text-gray-400" />
                   <p className="text-sm text-gray-500 mt-2">
-                    <span className="font-semibold">{selectedImages.length ? 'Choose another picture' : 'Click to choose a picture'}</span>
+                    <span className="font-semibold">{imageBusy ? 'Preparing the photo…' : selectedImages.length ? 'Choose another picture' : 'Click to choose a picture'}</span>
                   </p>
-                  <p className="text-xs text-gray-500">{IMAGE_RULES_TEXT}</p>
+                  <p className="text-xs text-gray-500">{PHOTO_RULES_TEXT}</p>
                 </div>
                 <input
                   id="productImage"
                   type="file"
                   className="sr-only"
                   accept={IMAGE_ACCEPT}
+                  disabled={imageBusy}
                   aria-invalid={!!imageError}
                   aria-describedby={imageError ? 'productImageError' : undefined}
                   onChange={handleImageUpload}
@@ -1132,7 +1130,7 @@ const AddProduct = () => {
         <FormFooter 
           cancelPath="/products" 
           submitLabel="Add Product" 
-          disabled={!hasPermission('products', 'create')}
+          disabled={imageBusy || !hasPermission('products', 'create')}
           showStepNav
           currentStep={currentStep}
           totalSteps={4}
