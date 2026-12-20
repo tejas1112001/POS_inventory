@@ -350,6 +350,34 @@ func TestShowcasePublicationAndProductImages(t *testing.T) {
 	require.Equal(t, 400, do(t, rq{method: "POST", host: host, path: fmt.Sprintf("/api/stores/%v/showcase/batch-publish", s1), token: tok, body: map[string]any{}}).Code)
 	require.Equal(t, 404, do(t, rq{method: "POST", host: host, path: "/api/stores/99999/showcase/toggle-product", token: tok,
 		body: map[string]any{"productId": pid, "field": "isPublished", "value": true}}).Code)
+
+	// While published: replace the picture, keep it (field left out), remove
+	// it, add one again. Each answer is what a fresh read returns.
+	variant := p.Body["ProductVariants"].([]any)[0].(map[string]any)["id"]
+	save := func(change map[string]any) any {
+		t.Helper()
+		b := map[string]any{"name": "Product PUB-1", "productType": "single",
+			"variants": []map[string]any{{"_id": variant, "sku": "PUB-1", "price": 120.5}}}
+		for k, v := range change {
+			b[k] = v
+		}
+		r := do(t, rq{method: "PUT", host: host, path: fmt.Sprintf("/api/products/%v", pid), token: tok, body: b})
+		require.Equal(t, 200, r.Code, r.Raw)
+		again := get(t, host, fmt.Sprintf("/api/products/%v", pid), tok)
+		require.Equal(t, r.Body["image"], again.Body["image"])
+		return again.Body["image"]
+	}
+	second, _ := save(map[string]any{"image": pngDataURI(t, color.RGBA{G: 90, A: 255})}).(string)
+	require.True(t, strings.HasPrefix(second, "/files/t/"), second)
+	require.NotEqual(t, public, second)
+	require.Equal(t, 200, do(t, rq{method: "GET", host: host, path: second}).Code)
+	require.Equal(t, 404, do(t, rq{method: "GET", host: host, path: public}).Code, "the replaced picture is gone")
+	require.Equal(t, second, save(nil))
+	require.Nil(t, save(map[string]any{"image": ""}))
+	require.Equal(t, 404, do(t, rq{method: "GET", host: host, path: second}).Code, "the removed picture is gone")
+	require.Nil(t, save(nil))
+	third, _ := save(map[string]any{"image": pngDataURI(t, color.RGBA{B: 70, A: 255})}).(string)
+	require.Equal(t, 200, do(t, rq{method: "GET", host: host, path: third}).Code)
 }
 
 func uploadCSV(t *testing.T, l, tok, csvBody string, dry bool) resp {

@@ -7,6 +7,7 @@ import { dateProblems } from '../../lib/productDates';
 import { mrpBody, mrpPackBody, mrpWarning } from '../../lib/mrp';
 import EntityForm from './EntityForm';
 import ProductUnitsEditor from './ProductUnitsEditor';
+import { imageChange } from '../../lib/productPayload';
 import { unitRowsFromProduct, unitsPayload, unitsProblem } from '../../lib/productUnits';
 
 // current is the product's own choice: it stays in the list when the list
@@ -423,7 +424,7 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
       warranties: product.warranties || null,
       barcodeSymbology: values.barcodeSymbology || product.barcodeSymbology || null,
       sellingType: values.sellingType || null,
-      image: values.image || null,
+      image: imageChange(values.image, product.image),
       supplierId: values.supplierId || null,
       slug: values.slug || null,
       allowFraction: values.allowFraction === 'true',

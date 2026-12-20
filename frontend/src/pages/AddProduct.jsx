@@ -1007,7 +1007,7 @@ const AddProduct = () => {
                       <button 
                         type="button"
                         aria-label="Remove picture"
-                        className="absolute top-1 right-1 p-1 bg-red-500 text-white rounded-full opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                        className="absolute top-1 right-1 p-1 bg-red-500 text-white rounded-full"
                         onClick={() => removeImage(index)}
                       >
                         <XMarkIcon className="w-4 h-4" />

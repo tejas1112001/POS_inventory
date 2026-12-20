@@ -1,3 +1,11 @@
+// imageChange is the "image" of a product update, from the form's value and
+// the saved picture. The server reads: left out (or null) = keep the
+// picture, '' = remove it, a data URL = the new picture.
+export function imageChange(value, saved) {
+  const now = value || '';
+  return now === (saved || '') ? undefined : now;
+}
+
 // productUpdatePayload builds a full PUT /api/products/{id} body from a
 // loaded product, so a screen that changes one part (attributes, variant
 // values) leaves everything else as it is. The image is left out (kept);

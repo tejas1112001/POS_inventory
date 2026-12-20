@@ -1,5 +1,5 @@
-import { AuthImage } from '@/components/shared/auth-image';
-import { checkImageFile, IMAGE_ACCEPT, IMAGE_RULES_TEXT } from '@/lib/imageCheck';
+import ImagePicker from './ImagePicker';
+import { checkImageFile } from '@/lib/imageCheck';
 import { toast } from '../../../shared/toast/store';
 import React, { useEffect, useState } from 'react';
 
@@ -46,10 +46,7 @@ export default function EntityForm({
   // Picture problems by field: a failed check here or the server's message.
   const [fileErrors, setFileErrors] = useState({});
   const handleFileChange = async (name, file) => {
-    if (!file) {
-      handleChange(name, '');
-      return;
-    }
+    if (!file) return; // the file window was closed: keep the picture
     const problem = await checkImageFile(file);
     setFileErrors((prev) => ({ ...prev, [name]: problem }));
     if (problem) return;
@@ -158,39 +155,18 @@ export default function EntityForm({
           if (field.type === 'image') {
             return (
               <div key={field.name} className={field.fullWidth ? 'md:col-span-2' : ''}>
-                <label htmlFor={`ef-${field.name}`} className="block text-sm font-medium text-gray-700 mb-1">
-                  {label}
-                </label>
-                <input
+                <ImagePicker
                   id={`ef-${field.name}`}
-                  type="file"
-                  accept={IMAGE_ACCEPT}
-                  className="w-full text-sm text-gray-600"
-                  aria-invalid={!!fileErrors[field.name]}
-                  aria-describedby={`ef-${field.name}-rules${fileErrors[field.name] ? ` ef-${field.name}-err` : ''}`}
-                  onChange={(e) => {
-                    handleFileChange(field.name, e.target.files?.[0]);
-                    e.target.value = '';
+                  label={label}
+                  value={value}
+                  saved={initialValues[field.name] || ''}
+                  error={fileErrors[field.name]}
+                  onFile={(file) => handleFileChange(field.name, file)}
+                  onRemove={() => {
+                    setFileErrors((prev) => ({ ...prev, [field.name]: '' }));
+                    handleChange(field.name, '');
                   }}
                 />
-                <p id={`ef-${field.name}-rules`} className="mt-1 text-xs text-gray-500">{IMAGE_RULES_TEXT}</p>
-                {fileErrors[field.name] && (
-                  <p id={`ef-${field.name}-err`} role="alert" className="mt-1 text-sm text-red-600">
-                    {fileErrors[field.name]}
-                  </p>
-                )}
-                {value && (
-                  <div className="mt-3 flex items-center space-x-3">
-                    <AuthImage src={value} alt="Preview" className="w-16 h-16 rounded-lg bg-white object-contain border border-gray-300" />
-                    <button
-                      type="button"
-                      className="text-sm text-red-600 hover:text-red-700"
-                      onClick={() => handleChange(field.name, '')}
-                    >
-                      Remove image
-                    </button>
-                  </div>
-                )}
               </div>
             );
           }

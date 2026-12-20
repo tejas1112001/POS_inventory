@@ -84,7 +84,8 @@ func ParseDataURI(s string) ([]byte, error) {
 }
 
 // ProcessImage validates raw bytes and re-encodes them. Re-encoding drops
-// metadata (EXIF location, comments) and anything appended to the file.
+// metadata (EXIF location, comments) and anything appended to the file; a
+// photo's EXIF turn is applied to the pixels first (orient.go).
 // WebP is re-encoded as PNG (there is no pure-Go WebP encoder). SVG, GIF
 // and everything else are rejected.
 func ProcessImage(raw []byte) (Image, error) {
@@ -114,8 +115,11 @@ func ProcessImage(raw []byte) (Image, error) {
 	if err != nil {
 		return Image{}, ErrImageUnreadable
 	}
+	if format == "jpeg" {
+		img = turn(img, jpegOrientation(raw))
+	}
 	var out bytes.Buffer
-	res := Image{Width: cfg.Width, Height: cfg.Height}
+	res := Image{Width: img.Bounds().Dx(), Height: img.Bounds().Dy()}
 	if format == "jpeg" {
 		if err := jpeg.Encode(&out, img, &jpeg.Options{Quality: jpegQuality}); err != nil {
 			return Image{}, ErrBadImage
