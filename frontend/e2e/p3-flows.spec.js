@@ -73,10 +73,9 @@ test.describe('Phase 3 flows', () => {
       expect(serious(await new AxeBuilder({ page }).include('main').analyze()), 'axe on the checkout').toEqual([]);
 
       await page.keyboard.press('F10');
-      const sheet = page.getByRole('dialog', { name: 'Take payment' });
+      const sheet = page.getByRole('dialog', { name: 'Finalize sale' });
       await expect(sheet).toBeVisible();
-      await sheet.getByRole('button', { name: 'Exact' }).click();
-      await sheet.getByRole('button', { name: /Complete sale/ }).click();
+      await sheet.getByRole('button', { name: /Process Payment/ }).click();
       const done = page.getByRole('dialog', { name: /Sale complete/ });
       await expect(done).toBeVisible({ timeout: 15_000 });
       const ref = ((await done.textContent()) || '').match(/[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+/)?.[0]; // e.g. POS-INV-000037

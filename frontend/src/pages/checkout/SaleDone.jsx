@@ -64,7 +64,7 @@ export default function SaleDone({ sale, onPrint, onReceipt, onNewSale }) {
             <DialogDescription>
               {sale.reference} · {formatCurrency(sale.total)}
               {sale.payments?.length
-                ? ` · ${[...new Set(sale.payments.map((p) => paymentLabel(p.method)))].join(' + ')}`
+                ? ` · ${[...new Set(sale.payments.map((p) => paymentLabel(p.method, p.methodName)))].join(' + ')}`
                 : sale.payment_method
                   ? ` · ${sale.payment_method}`
                   : ''}

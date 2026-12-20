@@ -11,6 +11,7 @@ import (
 	"github.com/tejas1112001/POS_inventory/backend/internal/apperr"
 	"github.com/tejas1112001/POS_inventory/backend/internal/auth"
 	"github.com/tejas1112001/POS_inventory/backend/internal/money"
+	"github.com/tejas1112001/POS_inventory/backend/internal/receipts"
 	"github.com/tejas1112001/POS_inventory/backend/internal/tenancy"
 )
 
@@ -24,7 +25,8 @@ import (
 // their credit limit (no limit set = no credit). Pending orders are not
 // handed over yet and are not checked.
 
-// Payment methods (sale_payments.method).
+// Built-in payment methods (sale_payments.method). A shop can add its own,
+// and turn any but cash off (methods.go).
 const (
 	MethodCash    = "cash"
 	MethodUPI     = "upi"
@@ -40,17 +42,9 @@ const (
 // none is verified by a bank or provider.
 const VerificationRecorded = "recorded"
 
-// RecordedLabel are the methods that screens, receipts and reports label
-// "(recorded)" (Q4: every method except cash; the on-account part and
-// points are not money taken).
-var RecordedLabel = map[string]bool{MethodUPI: true, MethodCard: true, MethodCheque: true, MethodDeposit: true,
-	"exchange": true, "store_credit": true}
-
+// saleMethods are the built-ins every shop starts with (migration 00049).
 var saleMethods = map[string]bool{MethodCash: true, MethodUPI: true, MethodCard: true, MethodCredit: true,
-	MethodCheque: true, MethodDeposit: true, MethodPoints: true, MethodStoreCredit: true}
-
-// CollectMethods can pay dues later (no credit, no points).
-var CollectMethods = map[string]bool{MethodCash: true, MethodUPI: true, MethodCard: true, MethodCheque: true, MethodDeposit: true}
+	MethodCheque: true, MethodDeposit: true, MethodPoints: true}
 
 // MapMethod turns a free-text method (the old payment_method field) into
 // one of the list, as the backfill migrations do; cash when unknown. The
@@ -89,6 +83,7 @@ type paymentIn struct {
 // payLine is a validated payment.
 type payLine struct {
 	method    string
+	name      string // the method's name when paid (sale_payments.method_name)
 	amount    decimal.Decimal
 	tendered  *decimal.Decimal
 	change    *decimal.Decimal
@@ -105,8 +100,10 @@ func validatePayments(in []paymentIn, f fieldErrs) []payLine {
 	for i, p := range in {
 		k := fmt.Sprintf("payments[%d]", i)
 		m := strings.ToLower(strings.TrimSpace(p.Method))
-		if !saleMethods[m] {
-			f[k+".method"] = "Method must be cash, upi, card, credit, cheque, deposit, points or store_credit."
+		// Whether the shop has the method is checked in the sale's
+		// transaction (methodSet.check); "exchange" comes only from an exchange.
+		if m == "" || m == MethodExchange {
+			f[k+".method"] = unknownMethod
 		}
 		l := payLine{method: m}
 		if m != MethodCredit {
@@ -172,7 +169,10 @@ func settle(total decimal.Decimal, c cleanSale, currency string) (settlement, er
 		pm := pay(total, c.paid, c.tendered, currency)
 		st.paid = pm.paid
 		if pm.paid.IsPositive() {
-			l := payLine{method: MapMethod(deref(c.paymentMethod)), amount: pm.paid}
+			l := payLine{method: c.method, amount: pm.paid}
+			if l.method == "" {
+				l.method = MapMethod(deref(c.paymentMethod))
+			}
 			if pm.tendered != nil && l.method == MethodCash {
 				l.tendered, l.change = pm.tendered, pm.chg
 			}
@@ -300,8 +300,8 @@ func dueDate(given string, saleDate time.Time, loc *time.Location) (*time.Time, 
 	return &d, nil
 }
 
-const qInsertPayment = `INSERT INTO sale_payments (sale_id, method, amount, tendered, change_due, reference, user_id, created_at, sale_return_id)
-	VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, $8, $9)`
+const qInsertPayment = `INSERT INTO sale_payments (sale_id, method, amount, tendered, change_due, reference, user_id, created_at, sale_return_id, method_name)
+	VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, $8, $9, NULLIF($10, ''))`
 
 // writePayments replaces a sale's own payment rows (never the rows of
 // collections against dues).
@@ -310,7 +310,7 @@ func writePayments(ctx context.Context, tx tenancy.TenantTx, saleID, userID int6
 		return err
 	}
 	for _, r := range rows {
-		if _, err := tx.Exec(ctx, qInsertPayment, saleID, r.method, r.amount, r.tendered, r.change, r.reference, userID, at, r.returnID); err != nil {
+		if _, err := tx.Exec(ctx, qInsertPayment, saleID, r.method, r.amount, r.tendered, r.change, r.reference, userID, at, r.returnID, r.name); err != nil {
 			return err
 		}
 	}
@@ -334,6 +334,7 @@ func refuseIfCollected(ctx context.Context, tx tenancy.TenantTx, saleID int64, a
 type PaymentJSON struct {
 	ID                int64            `json:"id"`
 	Method            string           `json:"method"`
+	MethodName        *string          `json:"methodName"` // the method's name when paid; null before migration 00049
 	Amount            decimal.Decimal  `json:"amount"`
 	Tendered          *decimal.Decimal `json:"tendered"`
 	Change            *decimal.Decimal `json:"change"`
@@ -344,9 +345,10 @@ type PaymentJSON struct {
 	SaleReturnID      *int64           `json:"saleReturnId"` // exchange: the return that paid (industry P1 item 9)
 }
 
-// ownPayments are a sale's own non-credit payments (not collections).
+// ownPayments are a sale's own non-credit payments (not collections),
+// each with the name it was paid under.
 func ownPayments(ctx context.Context, tx tenancy.TenantTx, saleID int64) ([]payLine, error) {
-	rows, err := tx.Query(ctx, `SELECT method, amount, tendered, coalesce(reference, '') FROM sale_payments
+	rows, err := tx.Query(ctx, `SELECT method, coalesce(method_name, ''), amount, tendered, coalesce(reference, '') FROM sale_payments
 		WHERE sale_id = $1 AND customer_payment_id IS NULL AND method <> 'credit' ORDER BY id`, saleID)
 	if err != nil {
 		return nil, err
@@ -355,8 +357,11 @@ func ownPayments(ctx context.Context, tx tenancy.TenantTx, saleID int64) ([]payL
 	out := []payLine{}
 	for rows.Next() {
 		var l payLine
-		if err := rows.Scan(&l.method, &l.amount, &l.tendered, &l.reference); err != nil {
+		if err := rows.Scan(&l.method, &l.name, &l.amount, &l.tendered, &l.reference); err != nil {
 			return nil, err
+		}
+		if l.name == "" {
+			l.name = receipts.MethodLabels[l.method]
 		}
 		out = append(out, l)
 	}

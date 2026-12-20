@@ -74,6 +74,17 @@ func TestPaymentsBackfill(t *testing.T) {
 	require.Equal(t, 8, sales)
 	require.Equal(t, 7, rows, "one row per sale with something paid")
 	require.Zero(t, differ, "every sale's payments sum to its paid amount")
+	// Migration 00049: the shop gets the default methods, and old payments
+	// keep no name (screens use the built-in label of their code).
+	var on, off string
+	var named int
+	require.NoError(t, admin.QueryRow(ctx, `SELECT (SELECT string_agg(code, ',' ORDER BY sort_order) FROM `+sc+`.payment_methods WHERE active),
+		(SELECT string_agg(code, ',' ORDER BY sort_order) FROM `+sc+`.payment_methods WHERE NOT active),
+		(SELECT count(*) FROM `+sc+`.sale_payments WHERE method_name IS NOT NULL OR method NOT IN (SELECT code FROM `+sc+`.payment_methods))`).
+		Scan(&on, &off, &named))
+	require.Equal(t, "cash,upi,card,credit", on)
+	require.Equal(t, "cheque,deposit,points", off)
+	require.Zero(t, named)
 	for i, c := range cases {
 		var method string
 		var tendered *string

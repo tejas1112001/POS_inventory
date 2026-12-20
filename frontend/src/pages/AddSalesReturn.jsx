@@ -14,7 +14,7 @@ import { api } from '../services/api';
 import { loadLists } from '../services/lists';
 import { currencySymbol, formatCurrency, formatDate, todayInShop } from '@/lib/format';
 import { newIdempotencyKey } from '@/lib/checkout';
-import { COLLECT_METHODS, methodLabel } from '@/lib/payments';
+import { usePaymentMethods } from '@/hooks/usePaymentMethods';
 import { CONDITIONS, DEFAULT_POLICY } from '@/lib/returns';
 import { addQty, fmtQty, roundQty } from '@/lib/qty';
 import { maxInUnit, saleUnitsOf, unitOptionLabel, unitQtyText } from '@/lib/saleUnits';
@@ -58,6 +58,7 @@ export default function AddSalesReturn() {
   const [pick, setPick] = useState('');
   const [quote, setQuote] = useState(null); // exchange dry run: amounts from the server
   const [xPay, setXPay] = useState({ method: 'cash', reference: '' });
+  const { money: methods } = usePaymentMethods();
   const [xRest, setXRest] = useState('refund'); // the part the new goods do not use
   const { currentStep, goNext, goBack, goToStep } = useFormWizard(3);
 
@@ -831,9 +832,9 @@ export default function AddSalesReturn() {
                             <p className="font-medium md:col-span-2">The customer pays {formatCurrency(quote.customerPays)}.</p>
                             <Field label="Paid by">
                               <select className={inputCls} value={xPay.method} onChange={(e) => setXPay({ ...xPay, method: e.target.value })}>
-                                {COLLECT_METHODS.map((m) => (
-                                  <option key={m} value={m}>
-                                    {methodLabel(m)}
+                                {methods.map((m) => (
+                                  <option key={m.code} value={m.code}>
+                                    {m.name}
                                   </option>
                                 ))}
                               </select>

@@ -10,6 +10,7 @@ import ScaleSettings from '@/components/settings/ScaleSettings';
 import LabelSettings from '@/components/settings/LabelSettings';
 import ReturnPolicySettings from '@/components/settings/ReturnPolicySettings';
 import BatchSettings from '@/components/settings/BatchSettings';
+import PaymentMethodSettings from '@/components/settings/PaymentMethodSettings';
 import { useModules } from '@/hooks/useModules';
 import { usePermission } from '@/context/PermissionContext';
 import { SectionCard } from '@/components/shared/section-card';
@@ -26,6 +27,7 @@ export default function Settings() {
     hasPermission('settings', 'view') && { key: 'shop', label: 'Shop' },
     hasPermission('email_settings', 'view') && { key: 'email', label: 'Email' },
     hasPermission('settings', 'view') && hasModule('barcode_labels') && { key: 'labels', label: 'Labels' },
+    hasPermission('settings', 'view') && { key: 'payments', label: 'Payments' },
     hasPermission('settings', 'view') && { key: 'returns', label: 'Returns' },
     hasPermission('settings', 'view') && hasModule('batch_expiry') && { key: 'batches', label: 'Batches' },
     { key: 'appearance', label: 'Appearance' },
@@ -46,6 +48,7 @@ export default function Settings() {
       )}
       {tab === 'email' && <EmailSettings canEdit={hasPermission('email_settings', 'edit')} />}
       {tab === 'labels' && <LabelSettings canEdit={hasPermission('settings', 'edit')} canPrint={hasPermission('labels', 'print')} />}
+      {tab === 'payments' && <PaymentMethodSettings canEdit={hasPermission('settings', 'edit')} />}
       {tab === 'returns' && <ReturnPolicySettings canEdit={hasPermission('settings', 'edit')} />}
       {tab === 'batches' && <BatchSettings canEdit={hasPermission('settings', 'edit')} />}
       {tab === 'appearance' && (

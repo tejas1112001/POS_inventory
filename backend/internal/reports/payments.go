@@ -6,6 +6,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/tejas1112001/POS_inventory/backend/internal/httpx"
+	"github.com/tejas1112001/POS_inventory/backend/internal/receipts"
 	"github.com/tejas1112001/POS_inventory/backend/internal/settings"
 	"github.com/tejas1112001/POS_inventory/backend/internal/tenancy"
 )
@@ -16,6 +17,7 @@ import (
 // was put on account.
 type PaymentMethodRow struct {
 	Method      string          `json:"method"`
+	Name        string          `json:"name"` // the method's name now ("" for exchange and store credit)
 	Payments    int             `json:"payments"`
 	Amount      decimal.Decimal `json:"amount"`
 	Collections decimal.Decimal `json:"collections"` // the part from collections against dues
@@ -26,13 +28,9 @@ type PaymentMethodRow struct {
 	Recorded     bool   `json:"recorded"`
 }
 
-// recordedMethods are labelled "(recorded)" (Q4: all but cash; "credit"
-// is on account and points are not money taken).
-var recordedMethods = map[string]bool{"upi": true, "card": true, "cheque": true, "deposit": true, "exchange": true, "store_credit": true}
-
-const qPaymentMethods = `SELECT p.method, count(*), coalesce(sum(p.amount), 0),
+const qPaymentMethods = `SELECT p.method, coalesce(max(m.name), ''), count(*), coalesce(sum(p.amount), 0),
 		coalesce(sum(p.amount) FILTER (WHERE p.customer_payment_id IS NOT NULL), 0)
-	FROM sale_payments p JOIN sales s ON s.id = p.sale_id
+	FROM sale_payments p JOIN sales s ON s.id = p.sale_id LEFT JOIN payment_methods m ON m.code = p.method
 	WHERE s.status <> 'Void' AND ($1 = 0 OR s.user_id = $1)
 	  AND ($2::timestamptz IS NULL OR p.created_at >= $2) AND ($3::timestamptz IS NULL OR p.created_at < $3)
 	  AND ($4 = 0 OR s.store_id = $4) AND ($5 = 0 OR s.customer_id = $5)
@@ -58,10 +56,10 @@ func (a *API) paymentMethods(w http.ResponseWriter, r *http.Request) {
 		defer rows.Close()
 		for rows.Next() {
 			var x PaymentMethodRow
-			if err := rows.Scan(&x.Method, &x.Payments, &x.Amount, &x.Collections); err != nil {
+			if err := rows.Scan(&x.Method, &x.Name, &x.Payments, &x.Amount, &x.Collections); err != nil {
 				return err
 			}
-			x.Verification, x.Recorded = "recorded", recordedMethods[x.Method]
+			x.Verification, x.Recorded = "recorded", receipts.Recorded(x.Method)
 			out = append(out, x)
 		}
 		return rows.Err()

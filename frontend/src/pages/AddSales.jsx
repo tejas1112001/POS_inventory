@@ -1,4 +1,4 @@
-import { COLLECT_METHODS, methodLabel } from '@/lib/payments';
+import { usePaymentMethods } from '@/hooks/usePaymentMethods';
 import { toast } from '../../shared/toast/store';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -27,6 +27,7 @@ const newLine = () => ({ key: ++lineSeq, productId: '', variantId: '', quantity:
 export default function AddSales() {
   const navigate = useNavigate();
   const { hasPermission } = usePermission();
+  const { money: methods } = usePaymentMethods();
   const canOverride = hasPermission('sales', 'price_override');
   const { currentStep, goNext, goBack, goToStep } = useFormWizard(3);
 
@@ -320,9 +321,9 @@ export default function AddSales() {
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <Field label="Payment method">
                   <select className={inputCls} value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })}>
-                    {COLLECT_METHODS.map((m) => (
-                      <option key={m} value={m}>
-                        {methodLabel(m)}
+                    {methods.map((m) => (
+                      <option key={m.code} value={m.code}>
+                        {m.name}
                       </option>
                     ))}
                   </select>

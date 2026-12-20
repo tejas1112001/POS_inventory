@@ -445,10 +445,10 @@ This is the main checkout interface for serving customers.
 
 **7. Checkout (Pay)**
 - Click **Pay** to open the payment form.
-- Select **Payment Method** (Cash, Card, etc.).
-- Enter **Amount Paid**.
-- The form calculates **Change Due** automatically.
-- Click **Confirm Payment**.
+- Select a **Payment method**. The list is set in **Settings → Payments**.
+- For cash, click **Calculate change** if you need it and type the cash received.
+- To use more than one method, click **Split payment** and type each amount until the remaining balance is zero.
+- Click **Process Payment**.
 
 **What happens on the backend (POST /api/sales):**
 1. Validates inventory — checks each cart item has sufficient stock.

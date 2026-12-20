@@ -90,7 +90,7 @@ export default function PaymentMethodsReport({ qs }) {
                   {rows.map((r) => (
                     <tr key={r.method}>
                       <td className="px-4 py-2" title={isRecorded(r.method) ? RECORDED_HINT : undefined}>
-                        {methodLabel(r.method)}
+                        {methodLabel(r.method, r.name)}
                         {isRecorded(r.method) && <span className="text-muted-foreground" aria-label="recorded"> *</span>}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">{r.payments}</td>

@@ -374,6 +374,13 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 // reference.
 func (a *API) insertSale(r *http.Request, tx tenancy.TenantTx, p auth.Principal, c cleanSale, s settings, now time.Time, x saleExtra) (int64, int64, string, error) {
 	ctx := r.Context()
+	ms, err := loadMethods(ctx, tx)
+	if err != nil {
+		return 0, 0, "", err
+	}
+	if err := ms.check(&c, nil); err != nil {
+		return 0, 0, "", err
+	}
 	date, err := docdate.Parse(c.date, s.loc, now)
 	if err != nil {
 		return 0, 0, "", err
@@ -452,6 +459,9 @@ func (a *API) insertSale(r *http.Request, tx tenancy.TenantTx, p auth.Principal,
 	// over yet, so it is neither checked nor given a due date.
 	var due *time.Time
 	if st.due.IsPositive() && status == "Completed" {
+		if err := ms.creditOn(); err != nil {
+			return 0, 0, "", err
+		}
 		if err := creditCheck(ctx, tx, p, s, cust, 0, c.customerID != 0, st.due); err != nil {
 			return 0, 0, "", err
 		}
@@ -459,6 +469,7 @@ func (a *API) insertSale(r *http.Request, tx tenancy.TenantTx, p auth.Principal,
 			return 0, 0, "", err
 		}
 	}
+	ms.name(st.rows)
 	var id int64
 	args := append([]any{ref, date, status, st.status, st.methodLabel(c.paymentMethod), deref(c.paymentNote),
 		deref(c.note), pr.quote.Subtotal, pr.quote.Discount, pr.quote.Tax, pr.quote.Shipping, pr.quote.Total,
@@ -727,11 +738,11 @@ func (a *API) update(w http.ResponseWriter, r *http.Request) {
 		}
 		// Without new payment fields the old payments stay (split kept) as
 		// long as they still fit the new total.
+		kept, err := ownPayments(ctx, tx, id)
+		if err != nil {
+			return err
+		}
 		if c.payments == nil && c.paid == nil {
-			kept, err := ownPayments(ctx, tx, id)
-			if err != nil {
-				return err
-			}
 			if old.paid.LessThanOrEqual(pr.quote.Total) {
 				c.payments = kept
 			} else {
@@ -746,6 +757,18 @@ func (a *API) update(w http.ResponseWriter, r *http.Request) {
 		if c.tendered == nil && c.payments == nil {
 			c.tendered = old.tendered
 		}
+		// A method the sale already has stays allowed after it is turned off.
+		ms, err := loadMethods(ctx, tx)
+		if err != nil {
+			return err
+		}
+		had := map[string]bool{}
+		for _, l := range kept {
+			had[l.method] = true
+		}
+		if err := ms.check(&c, had); err != nil {
+			return err
+		}
 		st, err := settle(pr.quote.Total, c, s.currency)
 		if err != nil {
 			return err
@@ -753,6 +776,9 @@ func (a *API) update(w http.ResponseWriter, r *http.Request) {
 		due := old.dueDate
 		if st.due.IsPositive() && status == "Completed" {
 			if st.due.GreaterThan(old.due) || old.status != "Completed" {
+				if err := ms.creditOn(); err != nil {
+					return err
+				}
 				if err := creditCheck(ctx, tx, p, s, cust, id, c.customerID != 0, st.due); err != nil {
 					return err
 				}
@@ -772,6 +798,7 @@ func (a *API) update(w http.ResponseWriter, r *http.Request) {
 			keep(c.receiptEmail, old.email), p.UserID, due).Scan(&version); err != nil {
 			return err
 		}
+		ms.name(st.rows)
 		if err := writePayments(ctx, tx, id, p.UserID, date, st.rows); err != nil {
 			return err
 		}
@@ -928,6 +955,11 @@ func (a *API) Mount(rt *rbac.Router) {
 	rt.Handle(http.MethodGet, "/settings/returns", req("settings", "view"), a.getPolicy)
 	rt.Handle(http.MethodPut, "/settings/returns", req("settings", "edit"), a.putPolicy)
 	rt.Handle(http.MethodPost, "/customer-payments/{id}/reverse", req("customers", "collect"), a.reverse)
+	// The shop's payment methods (methods.go).
+	rt.Handle(http.MethodGet, "/payment-methods", rbac.Authenticated(), a.getMethods)
+	rt.Handle(http.MethodPost, "/payment-methods", req("settings", "edit"), a.createMethod)
+	rt.Handle(http.MethodPut, "/payment-methods/order", req("settings", "edit"), a.orderMethods)
+	rt.Handle(http.MethodPut, "/payment-methods/{id}", req("settings", "edit"), a.updateMethod)
 	// Held bills (S10 item 7).
 	rt.Handle(http.MethodGet, "/held-carts", req("pos", "create"), a.listHeld)
 	rt.Handle(http.MethodPost, "/held-carts", req("pos", "create"), a.hold)

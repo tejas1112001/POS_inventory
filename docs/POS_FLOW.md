@@ -81,7 +81,7 @@ This is the path of one ordinary sale through the system. Each step points to th
 
 1. **Sign in** (section 2.1) with email and password. You land on the **Dashboard** (section 3).
 2. **Open the POS** (section 4). The Walk-in Customer and the first store are already chosen. Tap products to add them to the cart. The system checks there is stock.
-3. **Press PAY**, enter the cash received, choose the payment type, optionally type the customer's email, and press **Process Payment**.
+3. **Press PAY**, choose the payment method (or **Split payment**), optionally type the customer's email, and press **Process Payment**.
 4. The system works out the real prices, discount and tax, checks the stock again, gives the sale the next **receipt number**, lowers the stock, and saves the sale. If the customer has an email address, the **receipt email** is sent in the background (section 17).
 5. The **receipt** opens on screen. Print it, download it as a PDF, or email it again (section 17). Closing it empties the cart for the next customer.
 6. The sale now appears in **Sales** (section 5) and **Invoices** (section 7), counts in the **Dashboard** figures, and appears line by line in the **Sales Report** (section 13).
@@ -256,25 +256,26 @@ A product with several variants (for example sizes) is always sold as its **firs
 
 ### 4.5 Paying
 
-Press **PAY**. The "Finalize Sale" window opens. **IMPLEMENTED**
+Press **PAY**. The system works out the exact total and the "Finalize sale" window opens. **IMPLEMENTED**
 
 | Field | Required? | Default | Notes |
 |---|---|---|---|
-| Total Amount | shown only | the cart total | |
-| **Received** | Yes (0 is accepted) | empty | The cash handed over |
-| Paying | shown only | the cart total | |
-| Change | shown only | 0.00 | Received minus Paying, never below 0 when typed |
-| **Payment Type** | Yes | Cash | Credit Card, Cash, Cheque, Deposit, Points |
-| Quick Cash | | | Only for Cash: ₹10, 50, 100, 500, 1000, 5000. Tapping one fills Received. (The change shown can then be negative if the note is smaller than the total) |
-| Payment Note | No | empty | Up to 1000 characters |
-| Sale Note | No | empty | Up to 1000 characters |
+| Total to pay | shown only | the checked total | |
+| **Payment method** | Yes | the first one | The methods that are on in Settings → Payments, in that order. Store credit is added for a named customer with a balance |
+| Calculate change | No | hidden | Cash only. Opens **Cash received** with quick amounts and shows the change to give |
+| Reference | No | hidden | Shown for methods set to ask for one |
 | Email the receipt to (optional) | No | the customer's email, if they have one | Must look like an email address |
+| Add note | No | hidden | Payment note and sale note, up to 1000 characters each |
 
-Buttons: **Cancel** and **Process Payment** (shows a spinner and cannot be pressed twice while working). The window closes when the system answers, whether the sale worked or not.
+Buttons: **Cancel** and **Process Payment** (shows a spinner and cannot be pressed twice while working). If the sale is refused, the window stays open and says why.
 
-**Payment always counts as "paid in full".** The POS does not tell the system how much was paid, so every POS sale is saved as **Paid** with nothing owed, even if Received is less than the total. Part payment at the till is **NOT BUILT** (it is possible in the back-office sale form, section 5.4).
+**One method pays the full total.** To use several, press **Split payment**: choose each method and type its amount. A new row starts with what is left to pay. "Remaining balance" must be ₹0.00 before the sale can be completed.
 
-The amount received is stored, and the change is worked out by the system as received minus total (never below 0). For card and other payments where Received is 0, no received amount or change is stored.
+**Credit** puts the sale, or what the other rows of a split leave, on the customer's account with a due date. It needs a named customer (not Walk-in), the "Sell on credit" permission and room under the customer's credit limit.
+
+The cash received and the change are stored only when the cashier entered them.
+
+**Settings → Payments** adds, renames, orders and turns payment methods on or off for all the shop's stores. Cash is always on. A method cannot be deleted, and past sales and receipts keep the name they were made with.
 
 ### 4.6 Product locks
 
@@ -465,7 +466,7 @@ Limits:
 
 | Field | Required? | Default | Notes |
 |---|---|---|---|
-| Payment method | No | Cash | Cash, Card, Bank transfer, UPI, On credit |
+| Payment method | No | Cash | The shop's payment methods that are on, without Credit and Points |
 | Paid amount (₹) | No | empty | "Leave empty if the customer paid in full." 0 means nothing paid |
 | Discount (₹) | No | empty | Same rules and limit as at the POS |
 | Shipping (₹) | No | empty | Added to the total, not taxed |

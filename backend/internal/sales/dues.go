@@ -181,6 +181,7 @@ type CustomerPaymentJSON struct {
 	CustomerID  int64           `json:"customerId"`
 	Amount      decimal.Decimal `json:"amount"`
 	Method      string          `json:"method"`
+	MethodName  *string         `json:"methodName"` // the method's name when paid; null before migration 00049
 	Reference   *string         `json:"reference"`
 	Note        *string         `json:"note"`
 	Currency    string          `json:"currency"`
@@ -196,7 +197,7 @@ type CustomerPaymentJSON struct {
 }
 
 const (
-	qLoadCustomerPayments = `SELECT p.id, p.customer_id, p.amount, p.method, p.reference, p.note, p.currency, p.reversal_of,
+	qLoadCustomerPayments = `SELECT p.id, p.customer_id, p.amount, p.method, p.method_name, p.reference, p.note, p.currency, p.reversal_of,
 			(SELECT x.id FROM customer_payments x WHERE x.reversal_of = p.id), p.reason, p.user_id, u.name, p.created_at, p.verification
 		FROM customer_payments p LEFT JOIN users u ON u.id = p.user_id`
 	qAllocations = `SELECT a.customer_payment_id, a.sale_id, s.reference, a.amount FROM customer_payment_allocations a
@@ -220,7 +221,7 @@ func loadCustomerPayments(ctx context.Context, tx tenancy.TenantTx, where string
 	var ids []int64
 	for rows.Next() {
 		var p CustomerPaymentJSON
-		if err := rows.Scan(&p.ID, &p.CustomerID, &p.Amount, &p.Method, &p.Reference, &p.Note, &p.Currency, &p.ReversalOf,
+		if err := rows.Scan(&p.ID, &p.CustomerID, &p.Amount, &p.Method, &p.MethodName, &p.Reference, &p.Note, &p.Currency, &p.ReversalOf,
 			&p.ReversedBy, &p.Reason, &p.UserID, &p.UserName, &p.CreatedAt, &p.Verification); err != nil {
 			rows.Close()
 			return nil, err
@@ -284,11 +285,12 @@ type collectIn struct {
 }
 
 const (
-	qInsertCustomerPayment = `INSERT INTO customer_payments (customer_id, amount, method, reference, note, currency, reversal_of, reason, store_id, user_id)
-		VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, $7, NULLIF($8, ''), $9, $10) RETURNING id, created_at`
+	qInsertCustomerPayment = `INSERT INTO customer_payments (customer_id, amount, method, reference, note, currency, reversal_of, reason, store_id, user_id, method_name)
+		VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, $7, NULLIF($8, ''), $9, $10, NULLIF($11, '')) RETURNING id, created_at`
 	qInsertAllocation = `INSERT INTO customer_payment_allocations (customer_payment_id, sale_id, amount) VALUES ($1, $2, $3)`
-	qInsertCollectPay = `INSERT INTO sale_payments (sale_id, method, amount, reference, customer_payment_id, user_id, created_at) VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7)`
-	qApplyToSale      = `UPDATE sales SET paid = paid + $2, due = due - $2,
+	qInsertCollectPay = `INSERT INTO sale_payments (sale_id, method, amount, reference, customer_payment_id, user_id, created_at, method_name)
+		VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, NULLIF($8, ''))`
+	qApplyToSale = `UPDATE sales SET paid = paid + $2, due = due - $2,
 			payment_status = CASE WHEN due - $2 <= 0 THEN 'Paid' WHEN paid + $2 > 0 THEN 'Partial' ELSE 'Unpaid' END,
 			due_date = CASE WHEN due - $2 > 0 THEN coalesce(due_date, (date AT TIME ZONE (SELECT timezone FROM settings WHERE id = 1))::date + 30) ELSE due_date END,
 			updated_at = now()
@@ -316,8 +318,9 @@ func (a *API) collect(w http.ResponseWriter, r *http.Request) {
 	sum := hash()
 	f := fieldErrs{}
 	in.Method = strings.ToLower(strings.TrimSpace(in.Method))
-	if !CollectMethods[in.Method] {
-		f["method"] = "Method must be cash, upi, card, cheque or deposit."
+	// Dues are paid with money: not on account again, not with points.
+	if in.Method == "" || in.Method == MethodCredit || in.Method == MethodPoints {
+		f["method"] = "Choose a payment method that takes money."
 	}
 	if !in.Amount.Valid || !in.Amount.D.IsPositive() {
 		f["amount"] = "Amount must be above 0."
@@ -346,6 +349,14 @@ func (a *API) collect(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
+		ms, err := loadMethods(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if msg := ms.usable(in.Method, nil); msg != "" {
+			return apperr.Invalid("method", msg)
+		}
+		name := ms[in.Method].Name
 		c, err := loadCustomer(ctx, tx, id, true)
 		if err != nil {
 			return err
@@ -373,7 +384,7 @@ func (a *API) collect(w http.ResponseWriter, r *http.Request) {
 		}
 		var pid int64
 		var at time.Time
-		if err := tx.QueryRow(ctx, qInsertCustomerPayment, id, amount, in.Method, in.Reference, in.Note, c.currency, nil, "", store, p.UserID).
+		if err := tx.QueryRow(ctx, qInsertCustomerPayment, id, amount, in.Method, in.Reference, in.Note, c.currency, nil, "", store, p.UserID, name).
 			Scan(&pid, &at); err != nil {
 			return err
 		}
@@ -384,7 +395,7 @@ func (a *API) collect(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			take := decimal.Min(left, s.Due)
-			if err := allocate(ctx, tx, pid, s.ID, take, in.Method, in.Reference, p.UserID, at); err != nil {
+			if err := allocate(ctx, tx, pid, s.ID, take, in.Method, name, in.Reference, p.UserID, at); err != nil {
 				return err
 			}
 			allocs = append(allocs, Allocation{SaleID: s.ID, Reference: s.Reference, Amount: take})
@@ -417,11 +428,11 @@ func (a *API) collect(w http.ResponseWriter, r *http.Request) {
 }
 
 // allocate pays amount of one sale from a collection (negative: reversal).
-func allocate(ctx context.Context, tx tenancy.TenantTx, paymentID, saleID int64, amount decimal.Decimal, method, ref string, userID int64, at time.Time) error {
+func allocate(ctx context.Context, tx tenancy.TenantTx, paymentID, saleID int64, amount decimal.Decimal, method, name, ref string, userID int64, at time.Time) error {
 	if _, err := tx.Exec(ctx, qInsertAllocation, paymentID, saleID, amount); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, qInsertCollectPay, saleID, method, amount, ref, paymentID, userID, at); err != nil {
+	if _, err := tx.Exec(ctx, qInsertCollectPay, saleID, method, amount, ref, paymentID, userID, at, name); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, qApplyToSale, saleID, amount)
@@ -478,11 +489,11 @@ func (a *API) reverse(w http.ResponseWriter, r *http.Request) {
 		var rid int64
 		var at time.Time
 		if err := tx.QueryRow(ctx, qInsertCustomerPayment, orig.CustomerID, orig.Amount.Neg(), orig.Method, deref(orig.Reference), "",
-			c.currency, id, in.Reason, nil, p.UserID).Scan(&rid, &at); err != nil {
+			c.currency, id, in.Reason, nil, p.UserID, deref(orig.MethodName)).Scan(&rid, &at); err != nil {
 			return err
 		}
 		for _, al := range orig.Allocations {
-			if err := allocate(ctx, tx, rid, al.SaleID, al.Amount.Neg(), orig.Method, deref(orig.Reference), p.UserID, at); err != nil {
+			if err := allocate(ctx, tx, rid, al.SaleID, al.Amount.Neg(), orig.Method, deref(orig.MethodName), deref(orig.Reference), p.UserID, at); err != nil {
 				return err
 			}
 		}
@@ -591,15 +602,15 @@ const qStatementEvents = `SELECT at, kind, reference, description, amount FROM (
 	SELECT s.date AS at, 1 AS ord, 'sale' AS kind, s.reference, 'Sale' AS description, s.total AS amount, s.id AS id
 		FROM sales s WHERE s.customer_id = $1 AND s.status <> 'Void'
 	UNION ALL
-	SELECT p.created_at, 2, 'payment', s.reference, initcap(p.method)
-			|| CASE WHEN p.method IN ('upi','card','cheque','deposit','exchange','store_credit') THEN ' (recorded)' ELSE '' END
+	SELECT p.created_at, 2, 'payment', s.reference, coalesce(p.method_name, initcap(p.method))
+			|| CASE WHEN p.method NOT IN ('cash','points') THEN ' (recorded)' ELSE '' END
 			|| coalesce(' ' || p.reference, ''), -p.amount, p.id
 		FROM sale_payments p JOIN sales s ON s.id = p.sale_id
 		WHERE s.customer_id = $1 AND s.status <> 'Void' AND p.customer_payment_id IS NULL AND p.method <> 'credit'
 	UNION ALL
 	SELECT c.created_at, 3, CASE WHEN c.reversal_of IS NULL THEN 'collection' ELSE 'reversal' END, 'PAY-' || c.id,
-		CASE WHEN c.reversal_of IS NULL THEN 'Payment received (' || c.method
-			|| CASE WHEN c.method IN ('upi','card','cheque','deposit') THEN ', recorded' ELSE '' END || ')'
+		CASE WHEN c.reversal_of IS NULL THEN 'Payment received (' || coalesce(c.method_name, c.method)
+			|| CASE WHEN c.method <> 'cash' THEN ', recorded' ELSE '' END || ')'
 			ELSE 'Reversal of PAY-' || c.reversal_of || ': ' || c.reason END,
 		-c.amount, c.id
 		FROM customer_payments c WHERE c.customer_id = $1

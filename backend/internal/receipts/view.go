@@ -63,14 +63,18 @@ type PaymentLine struct {
 	Recorded                  bool
 }
 
-// RecordedMethods are labelled "(recorded)" (the list of sales.RecordedLabel;
-// receipts do not import sales).
-var RecordedMethods = map[string]bool{"upi": true, "card": true, "cheque": true, "deposit": true, "exchange": true, "store_credit": true}
+// Recorded tells whether a payment by method is labelled "(recorded)"
+// (Q4): every method, the shop's own included, except cash; the on-account
+// part and points are not money taken.
+func Recorded(method string) bool {
+	return method != "cash" && method != "credit" && method != "points"
+}
 
 // RecordedNote is the legend printed under recorded payments.
 const RecordedNote = "Payments are recorded by the cashier and are not verified by a bank or payment provider."
 
-// MethodLabels are the payment methods as receipts and lists show them.
+// MethodLabels name the payments stored without a name: those from before
+// migration 00049, exchange and store credit.
 var MethodLabels = map[string]string{"cash": "Cash", "upi": "UPI", "card": "Card", "credit": "On account",
 	"cheque": "Cheque", "deposit": "Bank deposit", "points": "Points", "exchange": "Exchange", "store_credit": "Store credit"}
 
@@ -274,23 +278,25 @@ func Load(ctx context.Context, tx tenancy.TenantTx, receiptID int64) (View, erro
 			v.DueDate = f.Date(d.Add(12 * time.Hour))
 		}
 	}
-	prows, err := tx.Query(ctx, `SELECT method, amount, coalesce(reference, '') FROM sale_payments
+	prows, err := tx.Query(ctx, `SELECT method, coalesce(method_name, ''), amount, coalesce(reference, '') FROM sale_payments
 		WHERE sale_id = $1 AND customer_payment_id IS NULL AND method <> 'credit' ORDER BY id`, v.SaleID)
 	if err != nil {
 		return v, err
 	}
 	for prows.Next() {
-		var m, ref string
+		var m, label, ref string
 		var amt decimal.Decimal
-		if err := prows.Scan(&m, &amt, &ref); err != nil {
+		if err := prows.Scan(&m, &label, &amt, &ref); err != nil {
 			prows.Close()
 			return v, err
 		}
-		label := MethodLabels[m]
+		if label == "" {
+			label = MethodLabels[m]
+		}
 		if label == "" {
 			label = m
 		}
-		rec := RecordedMethods[m]
+		rec := Recorded(m)
 		if rec {
 			label += " (recorded)"
 			v.PaymentsNote = RecordedNote

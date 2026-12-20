@@ -5,6 +5,8 @@ import (
 
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tejas1112001/POS_inventory/backend/internal/apperr"
 )
 
 func dec(s string) decimal.Decimal { return decimal.RequireFromString(s) }
@@ -55,9 +57,57 @@ func TestSettle(t *testing.T) {
 
 func TestValidatePayments(t *testing.T) {
 	f := fieldErrs{}
-	validatePayments([]paymentIn{{Method: "bitcoin"}}, f)
+	validatePayments([]paymentIn{{Method: "exchange"}, {Method: " "}}, f)
 	require.Contains(t, f, "payments[0].method")
+	require.Contains(t, f, "payments[1].method")
 	f = fieldErrs{}
 	validatePayments([]paymentIn{{Method: "upi"}}, f)
 	require.Contains(t, f, "payments[0].amount")
+}
+
+func testMethods() methodSet {
+	return methodSet{"cash": {Code: "cash", Name: "Cash", Active: true}, "upi": {Code: "upi", Name: "UPI", Active: true},
+		"card": {Code: "card", Name: "Card", Active: true}, "credit": {Code: "credit", Name: "Credit"},
+		"cheque": {Code: "cheque", Name: "Cheque"}, "paytm": {Code: "paytm", Name: "Paytm", Active: true}}
+}
+
+func TestMethodsCheck(t *testing.T) {
+	ms := testMethods()
+	// Unknown and turned-off methods are refused; store credit and the
+	// on-account part have their own checks.
+	c := cleanSale{payments: []payLine{{method: "paytm"}, {method: "cheque"}, {method: "bitcoin"}, {method: "credit"}, {method: "store_credit"}}}
+	ae, ok := apperr.As(ms.check(&c, nil))
+	require.True(t, ok)
+	require.Len(t, ae.Fields, 2)
+	require.Contains(t, ae.Fields["payments[1].method"], "Cheque is turned off")
+	require.Equal(t, unknownMethod, ae.Fields["payments[2].method"])
+	// An edit keeps a method the sale already has.
+	c = cleanSale{payments: []payLine{{method: "cheque"}}}
+	require.NoError(t, ms.check(&c, map[string]bool{"cheque": true}))
+	require.Error(t, ms.creditOn())
+
+	// The old payment_method text.
+	for in, want := range map[string]string{"": "cash", "Cash": "cash", "credit": "card", "Paytm": "paytm", "GPay UPI": "upi"} {
+		c := cleanSale{paymentMethod: &in}
+		require.NoError(t, ms.check(&c, nil), in)
+		require.Equal(t, want, c.method, in)
+	}
+	for _, in := range []string{"Other", "cheque", "points"} {
+		c := cleanSale{paymentMethod: &in}
+		require.Error(t, ms.check(&c, nil), in)
+	}
+
+	rows := []payLine{{method: "upi"}, {method: "card", name: "Old card"}, {method: "exchange"}}
+	ms.name(rows)
+	require.Equal(t, []string{"UPI", "Old card", ""}, []string{rows[0].name, rows[1].name, rows[2].name})
+}
+
+func TestMethodCode(t *testing.T) {
+	all := []PaymentMethod{{Code: "paytm"}}
+	for in, want := range map[string]string{"Paytm": "paytm_2", "Paytm Wallet": "paytm_wallet", "  HDFC -- Bank  ": "hdfc_bank", "\u092a\u0947\u091f\u0940\u090f\u092e": "method",
+		"Cash!": "cash_2", "Exchange.": "exchange_2", "123 Pay": "pay", "A very long payment method name": "a_very_long_payme"} {
+		got := methodCode(in, all)
+		require.Equal(t, want, got, in)
+		require.Regexp(t, `^[a-z][a-z0-9_]{0,19}$`, got)
+	}
 }

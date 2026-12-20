@@ -16,7 +16,8 @@ import PriceChangedDialog from '@/components/PriceChangedDialog';
 import Receipt from '@/components/Receipt';
 import { usePos } from '@/hooks/usePos';
 import { useShopSettings } from '@/hooks/useShopSettings';
-import { isRetryable, newIdempotencyKey, priceChanges } from '@/lib/checkout';
+import { isRetryable, newIdempotencyKey, priceChanges, saleError } from '@/lib/checkout';
+import { accountFor } from '@/lib/payments';
 import { formatCurrency } from '@/lib/format';
 import { mrpText } from '@/lib/mrp';
 import { beep, findByCode } from '@/lib/scan';
@@ -274,8 +275,8 @@ export default function Checkout() {
       }
       throw new Error(
         isRetryable(err)
-          ? 'No answer from the server. The sale may already be saved. Press "Complete sale" again: it will not be charged twice.'
-          : err.message || 'The sale could not be saved.'
+          ? 'No answer from the server. The sale may already be saved. Press "Process Payment" again: it will not be charged twice.'
+          : saleError(err)
       );
     }
   };
@@ -755,11 +756,7 @@ export default function Checkout() {
         customerEmail={customer?.email || ''}
         onPay={pay}
         creditCustomer={customer && String(customer.id) !== String(c.walkIn?.id) ? customer.id : null}
-        onAccount={
-          canCredit && customer && String(customer.id) !== String(c.walkIn?.id)
-            ? { name: customer.name, owes: Number(customer.due) || 0, limit: customer.creditLimit == null ? null : Number(customer.creditLimit) }
-            : null
-        }
+        {...accountFor(customer, { canCredit, walkInId: c.walkIn?.id })}
       />
       <SaleDone
         sale={receiptFor ? null : done}

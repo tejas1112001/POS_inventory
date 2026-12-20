@@ -124,6 +124,7 @@ type cleanSale struct {
 	status             string // "" keeps the default/current value
 	date               string
 	paymentMethod      *string
+	method             string // paymentMethod as one of the shop's codes (methodSet.check)
 	paymentNote, note  *string
 	receiptEmail       *string
 	payments           []payLine // nil: the old single-payment fields

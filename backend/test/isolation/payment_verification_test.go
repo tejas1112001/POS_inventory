@@ -52,9 +52,9 @@ func TestPaymentVerificationRecorded(t *testing.T) {
 	for _, l := range st.Body["lines"].([]any) {
 		descs = append(descs, l.(map[string]any)["description"].(string))
 	}
-	require.Contains(t, descs, "Upi (recorded) txn-v1")
+	require.Contains(t, descs, "UPI (recorded) txn-v1")
 	require.Contains(t, descs, "Cash")
-	require.Contains(t, descs, "Payment received (card, recorded)")
+	require.Contains(t, descs, "Payment received (Card, recorded)")
 
 	// Report rows say recorded; only non-cash methods are labelled.
 	rep := get(t, host, "/api/sales/report/payment-methods?startDate=2004-01-01&endDate=2004-12-31", tok)

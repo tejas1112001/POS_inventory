@@ -20,6 +20,13 @@ export function priceChanges(err) {
     : [];
 }
 
+// saleError is the message of a refused sale: every field's own problem when
+// there are several.
+export function saleError(err) {
+  const fields = Object.values(err?.fields || {});
+  return (fields.length > 1 ? [...new Set(fields)].join(' ') : err?.message) || 'The sale could not be saved.';
+}
+
 // isRetryable tells whether the same request may be sent again with the
 // same key (no answer from the server, or a temporary failure).
 export function isRetryable(err) {

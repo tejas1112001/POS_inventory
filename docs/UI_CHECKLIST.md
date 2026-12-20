@@ -16,8 +16,8 @@ How to check:
 7. Favourites: tap the star on two tiles. A "Favourites" pill appears; it shows only those products. Reload: the stars are kept (in this browser only).
 8. Tiles: a product in the cart shows "N in cart"; a product you hold is still tappable; a product held by another till shows "In use".
 9. **F4** customer picker: search by name or phone, Enter picks the first. "Add customer" adds one and selects it.
-10. **PAY** → "Take payment": the amount is the checked total. Cash: "Complete sale" with an empty box says "Enter the cash received"; less than the total says how much is short; "Exact" and the note buttons fill the box; "Change to give" updates. On a tablet (touch, tall screen) a keypad shows. Card/Cheque/Deposit/Points need no cash.
-11. Stop the server (or go offline) and press "Complete sale": the sheet stays open with "No answer from the server… it will not be charged twice". Start it again and press once more: one sale only (check Orders).
+10. **PAY** → "Finalize sale": the amount is the checked total, and the methods are those on in Settings → Payments. Cash is taken as the exact total; **Calculate change** shows "Cash received", where less than the total says how much is short, "Exact" and the note buttons fill the box and "Change to give" updates. Enter on a method does not finish the sale; F10 or Ctrl+Enter does.
+11. Stop the server (or go offline) and press "Process Payment": the sheet stays open with "No answer from the server… it will not be charged twice". Start it again and press once more: one sale only (check Orders).
 12. After a sale: "Sale complete" shows the reference and the change in large type. **Print** prints the receipt (paper size from the receipt window). **Receipt** opens it (PDF, email). **New sale** empties the cart and sets the walk-in customer. With "Start a new sale automatically" ticked, it counts down 5 s; touching the window pauses it. Untick it: the choice is kept.
 13. Prices: change a product's price in another tab while it is in the cart (as the cashier). The "Prices have changed" window appears before payment; "Use current prices" updates the cart.
 14. Store change: add items, switch to a store where one has no stock. The cart stays, the item is named in the warning and marked on its line.
@@ -261,11 +261,11 @@ Before you start: Settings stays as it is; the owner has the new permissions "Se
 How to check:
 1. Customers: the list has **Owes** and **Credit limit** ("No credit" by default) columns, and a row action **Account and dues**.
 2. Account page (owner): **Change** next to Credit limit → set e.g. ₹1,000 (or "No credit for this customer"). Walk-in cannot get a limit. An admin or biller sees no Change link.
-3. New checkout with that customer → Take payment: pick Cash, type 100 → **Add this payment and take another**; pick UPI, amount 50, reference; tick **Put what is left on <customer>'s account**, due date defaults to 30 days → Complete. The done screen shows "Cash + UPI + On account" and "₹X on <customer>'s account, due by <date>".
+3. New checkout with that customer → Finalize sale → **Split payment**: type 100 for Cash; add UPI and type 50; add Credit, which takes the rest, due date defaults to 30 days → Process Payment. The done screen shows "Cash + UPI (recorded) + Credit" and "₹X on <customer>'s account, due by <date>".
 4. The order page shows each payment line (Cash, UPI (ref)), Paid, **Balance due** and **Due by**; the receipt PDF and the receipt email show the payment lines, "Balance due" and the due date.
 5. Credit limit: put more on account than the limit allows → the sheet stays open with "Credit limit reached: <customer> owes ₹X of ₹Y. Take ₹Z now or ask the owner to raise the limit."
-6. With Walk-in, or as a cashier/admin without the permission, there is no "on account" box and a short payment is refused.
-7. Quick path unchanged: Cash → Exact → Complete (or Card → Complete) works as before.
+6. With Walk-in, or as a cashier/admin without the permission, Credit is greyed out and says why when pressed.
+7. Quick path: pick a method → Process Payment.
 8. Account page: **Collect payment** (amount defaults to what is owed; method, reference) → it pays the oldest sale first; more than owed is refused. The payment appears under "Payments received" with the sales it paid; **Reverse** asks for a reason, adds a reversal line and the dues come back; a payment can be reversed once.
 9. A sale paid by a collection cannot be voided ("Reverse that payment first").
 10. **Statement** → choose dates → opening balance, each sale, payment, collection, reversal, return and refund with the running balance, closing "Balance due" equal to "Owes now". **Print** prints only the statement (A4).

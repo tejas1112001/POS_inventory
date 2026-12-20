@@ -1,4 +1,4 @@
-import { formatDay, isRecorded, methodLabel, paymentLabel, RECORDED_LEGEND } from '@/lib/payments';
+import { formatDay, isRecorded, paymentLabel, RECORDED_LEGEND, saleMethodsLabel } from '@/lib/payments';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Ban, FileText, Printer, Undo2 } from 'lucide-react';
@@ -86,6 +86,7 @@ export default function OrderDetail() {
   const items = sale.items || [];
   const returnable = !voided && items.some((i) => n(i.quantity) > n(i.returnedQty));
 
+  const paidBy = saleMethodsLabel(sale);
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
@@ -134,11 +135,7 @@ export default function OrderDetail() {
           <Field label="Store">{sale.Store?.name}</Field>
           <Field label="Cashier">{sale.user?.name}</Field>
           <Field label="Payment">
-            {sale.payments?.length
-              ? `${[...new Set(sale.payments.filter((p) => p.amount > 0).map((p) => methodLabel(p.method)))].join(' + ')} (${sale.payment_status})`
-              : sale.payment_method
-                ? `${sale.payment_method} (${sale.payment_status})`
-                : sale.payment_status}
+            {paidBy ? `${paidBy} (${sale.payment_status})` : sale.payment_status}
           </Field>
           {sale.dueDate && n(sale.due) > 0 && <Field label="Due by">{formatDay(sale.dueDate)}</Field>}
           {sale.receipt_email && <Field label="Receipt emailed to">{sale.receipt_email}</Field>}
@@ -207,7 +204,7 @@ export default function OrderDetail() {
               <Row
                 key={p.id}
                 muted
-                label={`${p.customerPaymentId ? (n(p.amount) < 0 ? 'Reversed' : 'Collected') + ' · ' : ''}${paymentLabel(p.method)}${p.reference ? ` (${p.reference})` : ''}`}
+                label={`${p.customerPaymentId ? (n(p.amount) < 0 ? 'Reversed' : 'Collected') + ' · ' : ''}${paymentLabel(p.method, p.methodName)}${p.reference ? ` (${p.reference})` : ''}`}
                 value={formatCurrency(p.amount)}
               />
             ))}

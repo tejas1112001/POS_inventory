@@ -2,26 +2,10 @@ import { Link } from "react-router-dom";
 import StatusBadge from "@/components/kit/StatusBadge";
 import { ProductImage } from "@/components/shared/product-image";
 import { formatCurrency, formatDateTime } from "@/lib/format";
+import { saleMethodsLabel } from "@/lib/payments";
 import { cn } from "@/lib/utils";
 
 // Dashboard lists (Teal & Cream): recent transactions and low stock.
-
-const PAY_LABEL = {
-  cash: "Cash",
-  card: "Card",
-  upi: "UPI",
-  credit: "Credit",
-  bank: "Bank",
-  cheque: "Cheque",
-  split: "Split",
-};
-function payLabel(m) {
-  if (!m) return "—";
-  return (
-    PAY_LABEL[String(m).toLowerCase()] ||
-    String(m).charAt(0).toUpperCase() + String(m).slice(1)
-  );
-}
 
 // RecentSalesTable: the last five orders (GET /api/sales, first page).
 export function RecentSalesTable({ rows }) {
@@ -49,7 +33,7 @@ export function RecentSalesTable({ rows }) {
               </Link>
               <p className="truncate text-xs text-muted-foreground">
                 {r.customer?.name || "Walk-in customer"} ·{" "}
-                {payLabel(r.payment_method)}
+                {saleMethodsLabel(r) || "—"}
               </p>
             </div>
             <div className="shrink-0 text-right">
@@ -107,7 +91,7 @@ export function RecentSalesTable({ rows }) {
                 </td>
                 <td className="px-3 py-2.5">
                   <span className="inline-flex rounded-md bg-teal-soft px-2 py-1 text-xs leading-none font-semibold text-accent-foreground">
-                    {payLabel(r.payment_method)}
+                    {saleMethodsLabel(r) || "—"}
                   </span>
                 </td>
                 <td className="px-4 py-2.5">

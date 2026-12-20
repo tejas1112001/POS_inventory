@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useImageSrc } from '@/components/shared/auth-image';
 import { cn } from '@/lib/utils';
-import { isRecorded, paymentLabel, RECORDED_LEGEND } from '@/lib/payments';
+import { isRecorded, paymentLabel, RECORDED_LEGEND, saleMethodsLabel } from '@/lib/payments';
 import './receipt.css';
 import receiptCss from './receipt.css?raw';
 import { fmtQty } from '@/lib/qty';
@@ -254,7 +254,7 @@ function ReceiptBody({ sale, store, settings, businessName, taxLabel, logoUrl, n
         {payments.map((p) => (
           <div key={p.id} className="rc-muted">
             <span>
-              {paymentLabel(p.method)}
+              {paymentLabel(p.method, p.methodName)}
               {p.reference ? ` (${p.reference})` : ''}
             </span>
             <span>{formatCurrency(p.amount)}</span>
@@ -292,7 +292,7 @@ function ReceiptBody({ sale, store, settings, businessName, taxLabel, logoUrl, n
           <div>
             <span>Payment</span>
             <span>
-              {sale.payment_method} ({sale.payment_status})
+              {saleMethodsLabel(sale)} ({sale.payment_status})
             </span>
           </div>
         )}

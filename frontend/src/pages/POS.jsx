@@ -3,12 +3,14 @@ import { Search, Trash2, ShoppingCart, UserPlus, Banknote, X, Lock } from 'lucid
 import CustomerForm from '../components/CustomerForm';
 import { InlineAlert } from '../components/feedback/InlineAlert';
 import { useConfirm } from '../components/feedback/ConfirmDialog';
-import PayForm from '../components/PayForm';
+import PaymentSheet from './checkout/PaymentSheet';
 import Receipt from '../components/Receipt';
 import PriceChangedDialog from '../components/PriceChangedDialog';
 import { useShopSettings } from '../hooks/useShopSettings';
 import { usePos } from '../hooks/usePos';
-import { isRetryable, newIdempotencyKey, priceChanges } from '../lib/checkout';
+import { usePermission } from '../context/PermissionContext';
+import { isRetryable, newIdempotencyKey, priceChanges, saleError } from '../lib/checkout';
+import { accountFor } from '../lib/payments';
 import { aboveMrp, mrpText } from '../lib/mrp';
 import { api } from '../services/api';
 import { Button } from '@/components/ui/button';
@@ -28,6 +30,7 @@ import IconTile from '@/components/kit/IconTile';
 
 export default function POS() {
   const { currentUser } = usePos();
+  const { hasPermission } = usePermission();
   const confirm = useConfirm();
   const [products, setProducts] = useState([]);
   const [productsStore, setProductsStore] = useState(''); // the store the product list belongs to
@@ -39,7 +42,8 @@ export default function POS() {
   const [activeCategory, setActiveCategory] = useState('all');
   const [lines, setLines] = useState([]); // one line per variant: { key, productId, variantId, name, label, price, unitPrice, quantity, maxQty, tax, taxType, image }
   const [showCustomerForm, setShowCustomerForm] = useState(false);
-  const [showPayForm, setShowPayForm] = useState(false);
+  const [payTotal, setPayTotal] = useState(null); // the server's total while the payment window is open
+  const [quoting, setQuoting] = useState(false);
   const [showReceipt, setShowReceipt] = useState(false);
   const [cartOpen, setCartOpen] = useState(false); // phones: the cart sheet
   const [choosing, setChoosing] = useState(null); // product whose option is being chosen
@@ -55,7 +59,7 @@ export default function POS() {
   const wantedStore = useRef('');
   const recheckFor = useRef(null); // store whose stock the kept cart must be checked against
 
-  // Screen estimate only: the server prices the sale (see processOrder).
+  // Screen estimate only: the server prices the sale (see openPay).
   const subtotal = lines.reduce((sum, l) => sum + l.price * l.quantity, 0);
   const tax = lines.reduce((sum, l) => {
     const lineTotal = l.price * l.quantity;
@@ -281,26 +285,44 @@ export default function POS() {
     idemKey.current = null;
   }, [lines, discount, selectedCustomer, selectedStore]);
 
-  // processOrder sends the sale. The server prices it (C-04): the cart's
-  // own subtotal, tax and total are only an estimate and are not sent.
-  const processOrder = async (paymentData) => {
+  const saleBody = () => ({
+    orderItems: lines.map((l) => ({ productId: l.productId, variantId: l.variantId, quantity: l.quantity, unitPrice: l.unitPrice })),
+    customerId: Number(selectedCustomer),
+    storeId: Number(selectedStore),
+    discount,
+  });
+
+  // openPay asks the server for the total first (C-04: the cart's own total
+  // is only an estimate), so that the payments add up to what is charged.
+  const openPay = async () => {
+    if (quoting) return;
     if (!selectedStore || !selectedCustomer) {
       setError('Select a store and a customer first.');
       return;
     }
+    setError(null);
+    setQuoting(true);
+    try {
+      const q = await api.post('/api/sales/quote', saleBody(), { quiet: true });
+      setPayTotal(Number(q.total));
+    } catch (err) {
+      const changes = priceChanges(err);
+      if (changes) setChangedPrices(changes);
+      else setError(isRetryable(err) ? 'No answer from the server. Check the connection and press Pay again.' : saleError(err));
+    } finally {
+      setQuoting(false);
+    }
+  };
+
+  // processOrder sends the sale with its payments.
+  const processOrder = async (paymentData) => {
     if (!idemKey.current) idemKey.current = newIdempotencyKey();
     const { receiptEmail, ...payment } = paymentData;
-    const orderData = {
-      ...payment,
-      orderItems: lines.map((l) => ({ productId: l.productId, variantId: l.variantId, quantity: l.quantity, unitPrice: l.unitPrice })),
-      customerId: Number(selectedCustomer),
-      storeId: Number(selectedStore),
-      discount,
-      ...(receiptEmail ? { receiptEmail } : {}),
-    };
+    const orderData = { ...saleBody(), ...payment, ...(receiptEmail ? { receiptEmail } : {}) };
     try {
       const result = await api.post('/api/sales', orderData, { headers: { 'Idempotency-Key': idemKey.current }, quiet: true });
       idemKey.current = null;
+      setPayTotal(null);
       setCartOpen(false);
       setCompletedSale(result);
       setShowReceipt(true);
@@ -308,13 +330,15 @@ export default function POS() {
       if (!isRetryable(err)) idemKey.current = null;
       const changes = priceChanges(err);
       if (changes) {
+        setPayTotal(null);
         setChangedPrices(changes);
         return;
       }
-      setError(
+      // Shown in the payment window, which stays open.
+      throw new Error(
         isRetryable(err)
-          ? 'No answer from the server. The sale may not be saved. Press PAY again: it will not be charged twice.'
-          : err.message || 'The sale could not be saved.'
+          ? 'No answer from the server. The sale may already be saved. Press "Process Payment" again: it will not be charged twice.'
+          : saleError(err)
       );
     }
   };
@@ -334,6 +358,7 @@ export default function POS() {
   };
 
   const selectedCustomerObj = customers.find((c) => String(c.id) === String(selectedCustomer));
+  const walkInId = settings?.defaultCustomerId ?? customers.find((c) => c.name === 'Walk-in Customer')?.id;
 
   if (loading && products.length === 0) {
     return <div className="flex h-full items-center justify-center text-muted-foreground">Loading products...</div>;
@@ -422,7 +447,7 @@ export default function POS() {
           <span className="text-base font-bold text-navy">Total</span>
           <span className="text-2xl font-extrabold tabular-nums text-navy">{formatCurrency(total)}</span>
         </div>
-        <Button className="h-12 w-full rounded-xl text-base font-bold" disabled={!lines.length} onClick={() => setShowPayForm(true)}>
+        <Button className="h-12 w-full rounded-xl text-base font-bold" disabled={!lines.length || quoting} onClick={openPay}>
           <Banknote className="size-5" aria-hidden="true" /> Pay {formatCurrency(total)}
         </Button>
       </div>
@@ -562,15 +587,15 @@ export default function POS() {
         />
       )}
 
-      {showPayForm && (
-        <PayForm
-          isOpen={showPayForm}
-          onClose={() => setShowPayForm(false)}
-          total={total}
-          onPaySubmit={processOrder}
-          customerEmail={selectedCustomerObj?.email || ''}
-        />
-      )}
+      <PaymentSheet
+        open={payTotal !== null}
+        onClose={() => setPayTotal(null)}
+        total={payTotal ?? total}
+        customerEmail={selectedCustomerObj?.email || ''}
+        onPay={processOrder}
+        creditCustomer={selectedCustomerObj && String(selectedCustomerObj.id) !== String(walkInId) ? selectedCustomerObj.id : null}
+        {...accountFor(selectedCustomerObj, { canCredit: hasPermission('sales', 'credit'), walkInId })}
+      />
 
       {showReceipt && (
         <Receipt
