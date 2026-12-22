@@ -335,10 +335,26 @@ A variable product has multiple variants, each with its own SKU, price, and stoc
 
 ---
 
+### 6.2a Quick add
+
+For adding products fast, with only the essentials. Open it with **Quick add** on the Products page, or the **Full form | Quick add** switch at the top of Add Product. The full form stays as it is.
+
+1. Choose **Single product** or **Variable product**.
+2. Enter the **Product name** and pick the **Store** (already picked when the shop has one store). **Category**, **Unit** and **Tax %** are optional; an empty Tax % uses the shop default.
+3. Single product: the **SKU** is filled in for you (press **New** for another), scan or type a **Barcode** or press **Generate**, then enter the **Purchase price**, **Selling price**, **MRP** and **Opening stock**.
+4. Variable product: each row is one variant with **Size**, **Colour**, SKU, barcode, purchase price, selling price, MRP and opening stock. A new row copies the prices of the row above. A SKU left empty becomes the product code with the size and colour (e.g. `SK482913-M-RED`). **×** removes a row.
+5. Press **Save** to open the new product, or **Save & add another** to start the next one (store, category and product type are kept).
+
+Everything else (description, brand, supplier, HSN, discount, picture…) can be added later with Edit. Enter moves to the next box, so a barcode scanner can be used directly.
+
+---
+
 ### 6.3 Edit or Delete a Product
 
-From the `/products` list:
-- Click the **edit icon** on a row to open the edit form. All fields are editable.
+From the `/products` list or the product's page:
+- Click **Edit** to open the edit form. The product type (single or variable) cannot be changed.
+- For a variable product, the **Variants** table shows every variant: its Size, Colour, SKU, barcode, purchase price, selling price, MRP and low-stock alert can be changed. **Add variant** adds a new one with opening stock; **×** removes one when you save (Undo until then). A variant that still has stock cannot be removed. Removed variants stay in past sales, purchases and reports.
+- **Stock is read-only in Edit.** Change it in **Stock Adjustments**, with a reason: the **Adjust stock** link next to the stock opens a new adjustment for that product and store.
 - Click the **delete icon** to remove a product. This also removes its variants and inventory records.
 
 > If a product is currently in an active POS cart (locked), it cannot be edited until the lock expires (2 minutes) or the item is removed from the cart.

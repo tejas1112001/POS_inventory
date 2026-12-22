@@ -62,6 +62,8 @@ export default function EntityForm({
         onCancel();
       }
     } catch (err) {
+      // The user said no to a question onSubmit asked (Remove variants?).
+      if (err?.cancelled) return;
       const fieldErr = err?.fields || {};
       const pictures = Object.fromEntries(fields.filter((f) => f.type === 'image' && fieldErr[f.name]).map((f) => [f.name, fieldErr[f.name]]));
       if (Object.keys(pictures).length) setFileErrors((prev) => ({ ...prev, ...pictures }));

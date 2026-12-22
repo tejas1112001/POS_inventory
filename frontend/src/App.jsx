@@ -13,7 +13,7 @@ import Dashboard from './pages/Dashboard';
 import Products from './pages/Products';
 import ProductDetail from './pages/ProductDetail';
 import AboveMrpReport from './pages/AboveMrpReport';
-import AddProduct from './pages/AddProduct';
+import AddProductPage from './pages/AddProductPage';
 import Orders from './pages/Orders';
 import OrderDetail from './pages/OrderDetail';
 import AddSales from './pages/AddSales';
@@ -106,7 +106,7 @@ function AppRoutes() {
       <Route path="/products" element={<ProtectedLayout module="products" action="view"><Products /></ProtectedLayout>} />
       <Route path="/products/above-mrp" element={<ProtectedLayout module="products" action="edit"><AboveMrpReport /></ProtectedLayout>} />
       <Route path="/products/:id" element={<ProtectedLayout module="products" action="view"><ProductDetail /></ProtectedLayout>} />
-      <Route path="/add-product" element={<ProtectedLayout module="products" action="create"><AddProduct /></ProtectedLayout>} />
+      <Route path="/add-product" element={<ProtectedLayout module="products" action="create"><AddProductPage /></ProtectedLayout>} />
       <Route path="/brands" element={<ProtectedLayout module="brands" action="view"><Brands /></ProtectedLayout>} />
       <Route path="/add-brand" element={<ProtectedLayout module="brands" action="create"><Brands startNew /></ProtectedLayout>} />
       <Route path="/attributes" element={<ProtectedLayout module="attributes" action="view"><Attributes /></ProtectedLayout>} />

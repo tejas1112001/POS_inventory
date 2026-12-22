@@ -1,6 +1,7 @@
 import TabBar from '@/components/kit/TabBar';
 import Pagination from '@/components/kit/Pagination';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Loader2, Minus, Plus } from 'lucide-react';
 import { SectionCard } from '@/components/shared/section-card';
 import { Button } from '@/components/ui/button';
@@ -42,6 +43,17 @@ export default function StockAdjustments() {
   const [storeId, setStoreId] = useState('');
   const [open, setOpen] = useState(false);
   const [reload, setReload] = useState(0);
+  // ?product=&variant=&store= (Edit Product's "Adjust stock") opens a new
+  // adjustment with them chosen.
+  const [params, setParams] = useSearchParams();
+  const [preset, setPreset] = useState(null);
+  useEffect(() => {
+    const product = params.get('product');
+    if (!product || !canCreate) return;
+    setPreset({ productId: product, variantId: params.get('variant') || '', storeId: params.get('store') || '' });
+    setOpen(true);
+    setParams({}, { replace: true });
+  }, [params, setParams, canCreate]);
 
   useEffect(() => {
     api.get('/api/stores', { quiet: true }).then((s) => setStores(s || [])).catch(() => {});
@@ -86,9 +98,14 @@ export default function StockAdjustments() {
         <AdjustmentDialog
           stores={stores}
           defaultStore={storeId || (stores.length === 1 ? String(stores[0].id) : '')}
-          onClose={() => setOpen(false)}
+          preset={preset}
+          onClose={() => {
+            setOpen(false);
+            setPreset(null);
+          }}
           onSaved={() => {
             setOpen(false);
+            setPreset(null);
             setReload((n) => n + 1);
           }}
         />
@@ -223,17 +240,37 @@ function HistoryList({ storeId, storeName, reload }) {
   );
 }
 
-function AdjustmentDialog({ stores, defaultStore, onClose, onSaved }) {
+function AdjustmentDialog({ stores, defaultStore, preset, onClose, onSaved }) {
   const [products, setProducts] = useState([]);
-  const [form, setForm] = useState({ storeId: defaultStore, productId: '', variantId: '', type: 'Subtraction', quantity: '1', reason: REASONS[0], other: '', note: '' });
+  const [form, setForm] = useState({
+    storeId: preset?.storeId || defaultStore,
+    productId: preset?.productId || '',
+    variantId: preset?.variantId || '',
+    type: 'Subtraction',
+    quantity: '1',
+    reason: REASONS[0],
+    other: '',
+    note: '',
+  });
   const [fields, setFields] = useState({});
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
   const key = useRef(newIdempotencyKey());
 
   useEffect(() => {
-    api.get('/api/products', { quiet: true }).then((p) => setProducts(p || [])).catch((err) => setNotice({ kind: 'error', text: err.message }));
-  }, []);
+    api
+      .get('/api/products', { quiet: true })
+      .then(async (p) => {
+        const list = p || [];
+        // A preset product beyond the first page of the list is loaded on its own.
+        if (preset?.productId && !list.some((x) => String(x.id) === String(preset.productId))) {
+          const one = await api.get(`/api/products/${preset.productId}`, { quiet: true }).catch(() => null);
+          if (one) list.unshift(one);
+        }
+        setProducts(list);
+      })
+      .catch((err) => setNotice({ kind: 'error', text: err.message }));
+  }, [preset?.productId]);
 
   const set = (k) => (v) => {
     key.current = newIdempotencyKey(); // a changed request is a new one

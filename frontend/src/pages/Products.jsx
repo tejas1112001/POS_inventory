@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, Pencil, Plus, Trash2, Upload } from 'lucide-react';
+import { Eye, Pencil, Plus, Trash2, Upload, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePermission } from '@/context/PermissionContext';
 import { useConfirm } from '@/components/feedback/ConfirmDialog';
@@ -137,6 +137,11 @@ export default function Products() {
             {hasPermission('products', 'import') && (
               <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => setImporting(true)}>
                 <Upload className="size-4" aria-hidden="true" /> Import CSV
+              </Button>
+            )}
+            {hasPermission('products', 'create') && (
+              <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => navigate('/add-product?mode=quick')}>
+                <Zap className="size-4" aria-hidden="true" /> Quick add
               </Button>
             )}
             {hasPermission('products', 'create') && (

@@ -97,6 +97,19 @@ func moveStock(ctx context.Context, tx tenancy.TenantTx, storeID, variantID int6
 	return after, err
 }
 
+// SetAlert changes only the low-stock alert of a (store, variant) and
+// leaves the stock as it is (no ledger row: nothing moved). A store
+// without a stock row gets one at 0.
+func SetAlert(ctx context.Context, tx tenancy.TenantTx, storeID, variantID int64, alert qty.Q) error {
+	if alert.IsNegative() {
+		return errors.New("inventory: negative alert")
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO inventories (store_id, variant_id, qty, quantity_alert) VALUES ($1, $2, 0, $3)
+		ON CONFLICT (store_id, variant_id) DO UPDATE SET quantity_alert = EXCLUDED.quantity_alert, updated_at = now()
+		WHERE inventories.quantity_alert IS DISTINCT FROM EXCLUDED.quantity_alert`, storeID, variantID, alert)
+	return err
+}
+
 // Set makes qty an absolute value (manual set, product edit) and records
 // the difference. qty must be >= 0.
 func Set(ctx context.Context, tx tenancy.TenantTx, storeID, variantID int64, q, alert qty.Q, reason string, ref Ref, userID int64) (int64, error) {

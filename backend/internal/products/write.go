@@ -161,6 +161,10 @@ type cleanInventory struct {
 	storeID int64
 	qty     qty.Q
 	alert   qty.Q
+	// keepQty: the request left qty out. An existing variant then keeps
+	// its stock and only the alert changes (stock moves through stock
+	// adjustments); a new variant starts at 0.
+	keepQty bool
 }
 
 type fieldErrs map[string]string
@@ -432,7 +436,7 @@ func validateVariant(f fieldErrs, prefix string, v variantIn) (cleanVariant, err
 		if inv.QuantityAlert.Err != nil || inv.QuantityAlert.V.IsNegative() || inv.QuantityAlert.V.Greater(maxStock) {
 			f.add(p+".quantityAlert", "quantityAlert must not be negative")
 		}
-		cv.inventories = append(cv.inventories, cleanInventory{storeID: inv.StoreID.V, qty: inv.Qty.V, alert: inv.QuantityAlert.V})
+		cv.inventories = append(cv.inventories, cleanInventory{storeID: inv.StoreID.V, qty: inv.Qty.V, alert: inv.QuantityAlert.V, keepQty: !inv.Qty.Set})
 	}
 	if len(f) > before {
 		return cv, errors.New("invalid variant")
@@ -704,8 +708,15 @@ func updateProduct(ctx context.Context, tx tenancy.TenantTx, id int64, c clean, 
 				return err
 			}
 		}
-		// Listed stores are set; stores not listed keep their stock.
+		// Listed stores are set; stores not listed keep their stock. A store
+		// listed without qty keeps its stock and changes only the alert.
 		for _, inv := range v.inventories {
+			if inv.keepQty {
+				if err := inventory.SetAlert(ctx, tx, inv.storeID, v.id, inv.alert); err != nil {
+					return err
+				}
+				continue
+			}
 			if _, err := inventory.Set(ctx, tx, inv.storeID, v.id, inv.qty, inv.alert, inventory.ReasonProductEdit, ref, userID); err != nil {
 				return err
 			}
