@@ -1,6 +1,6 @@
-# Veluno demo shop: images and prompts
+# Minto Mart demo shop: images and prompts
 
-Veluno is the demo shop that shows every part of the app. The seed tool builds it: `backend/tools/seed`, `-kind veluno`.
+Minto Mart is the demo shop that shows every part of the app. The seed tool builds it: `backend/tools/seed`, `-kind minto-mart`.
 
 This file lists the **53 pictures** the demo uses and gives a prompt to generate each one.
 
@@ -47,8 +47,8 @@ Use the same style for every picture so the shop looks like one brand.
 
 | File | Prompt |
 |---|---|
-| `shop/logo.png` | Logo for "Veluno", a calm lifestyle store. The word **Veluno** in a rounded modern serif, deep sage green (#3F5B4C) on cream (#F5F1EA), with a small leaf above the "V". *(Logo style.)* Shown on receipts and in the app. |
-| `shop/store-logo.png` | The same Veluno mark: only the "V" with the leaf, inside a circle. Sage green on cream. *(Logo style.)* Online shop logo. |
+| `shop/logo.png` | Logo for "Minto Mart", a calm lifestyle store. The word **Minto Mart** in a rounded modern serif, deep sage green (#3F5B4C) on cream (#F5F1EA), with a small leaf above the "M". *(Logo style.)* Shown on receipts and in the app. |
+| `shop/store-logo.png` | The same Minto Mart mark: only the "M" with the leaf, inside a circle. Sage green on cream. *(Logo style.)* Online shop logo. |
 | `shop/banner.png` | The inside of a bright boutique lifestyle store. Wooden shelves with glass jars of grains and dry fruits, folded linen shirts, ceramic mugs and soy candles, and potted plants. Large window light. *(Banner style.)* Koramangala store, online shop header. |
 | `shop/branch-banner.png` | The corner of a cosy store with a coffee counter. Bags of coffee beans, a pour-over kettle, dark chocolate bars stacked on wood, and gift boxes tied with twine. Warm evening light. *(Banner style.)* Indiranagar store, online shop header. |
 
@@ -70,7 +70,7 @@ Use the same style for every picture so the shop looks like one brand.
 
 | File | Prompt |
 |---|---|
-| `brands/veluno-essentials.png` | Logo with the text "Veluno Essentials" under a simple sprig. Sage green on cream. *(Logo style.)* |
+| `brands/minto-essentials.png` | Logo with the text "Minto Essentials" under a simple sprig. Sage green on cream. *(Logo style.)* |
 | `brands/terra-organics.png` | Logo with the text "Terra Organics" and a rounded earth and sprout mark. Terracotta on cream. *(Logo style.)* |
 | `brands/pureleaf-wellness.png` | Logo with the text "PureLeaf Wellness" and a single clean leaf drawn in one line. Mint green on white. *(Logo style.)* |
 | `brands/loomcraft.png` | Logo with the text "Loomcraft" and a woven-thread monogram "L". Indigo on off-white. *(Logo style.)* |
@@ -166,33 +166,33 @@ Every prompt below uses the **product style**. Products with sizes and colours h
 
 | Area | What is there |
 |---|---|
-| Shop | Veluno Lifestyle Pvt Ltd, Bengaluru. Dummy GSTIN `29AAAAA0000A1ZY`, CGST/SGST, receipt header and footer, invoice prefix VEL, 80 mm receipts |
+| Shop | Minto Mart Retail Pvt Ltd, Bengaluru. Dummy GSTIN `29AAAAA0000A1ZY`, CGST/SGST, receipt header and footer, invoice prefix MM, 80 mm receipts |
 | Modules | All four on: sizes and colours, barcode labels, stock counts, batches and expiry |
-| Stores | Veluno Koramangala (main) and Veluno Indiranagar (branch, with its own stock and a cheaper mug) |
+| Stores | Minto Mart Koramangala (main) and Minto Mart Indiranagar (branch, with its own stock and a cheaper mug) |
 | Catalogue | 9 categories, 6 brands, 5 units, 6 attributes (size, colour, department, season, fabric, size system) |
 | Products | 34 products, 77 sellable items. Includes: loose goods sold by the kg, packaged goods with MRP, batch and expiry goods (honey, kombucha, wellness), clothes and shoes in sizes and colours, home goods |
 | Contacts | 4 suppliers with GSTINs (one in Maharashtra, so IGST). 14 customers: one business customer with a GSTIN, and 3 newsletter subscribers |
-| Purchases | Paid, part paid and unpaid. One part received (SEED-VE-P05), one still on order (SEED-VE-P06), and the branch opening stock (60 % paid) |
+| Purchases | Paid, part paid and unpaid. One part received (SEED-MI-P05), one still on order (SEED-MI-P06), and the branch opening stock (60 % paid) |
 | Sales | About 78 over the last 30–45 days: cash, UPI, card, split payment with a discount, 3 credit sales (one overdue), one paid partly with store credit, one pending order. Plus 2 returns and a size exchange |
 | Money owed | Credit limits, a dues payment from the business customer, a ₹500 store credit |
 | Stock | Low-stock items, a manual adjustment, a finished stock count with a difference, an open stock count, and a parked (held) cart |
 | Batches | Batches near expiry, one expired batch, units on hold (quarantine), a recalled batch, a damaged write-off |
-| Staff | A "Store Manager" role, `manager@veluno.com` (Store Manager) and `cashier@veluno.com` (Biller) |
+| Staff | A "Store Manager" role, `manager@mintobill.com` (Store Manager) and `cashier@mintobill.com` (Biller) |
 | Online shop | On for both stores. Every product published, 8 featured |
-| Email | One campaign **draft**, "New Year at Veluno". It is never sent |
+| Email | One campaign **draft**, "New Year at Minto Mart". It is never sent |
 
 **Emails:** The seed sends no email.
 - Receipts go only to customers with an email address. Only the 3 subscribers have one (`@example.com`), and they never buy.
 - Staff are created with a password, so no invite email goes out.
-- The only email is the shop's welcome email to `store@veluno.com`. It is sent when the shop is created.
+- The only email is the shop's welcome email to `store@mintobill.com`. It is sent when the shop is created.
 
 ## Running the seed
 
-1. **Create the shop** on the server, or in the Super Admin console: slug `veluno`, name `Veluno`, owner `store@veluno.com`.
+1. **Create the shop** on the server, or in the Super Admin console: slug `minto-mart`, name `Minto Mart`, owner `store@mintobill.com`.
    ```sh
-   posctl tenant provision --slug veluno --name "Veluno" --owner-email store@veluno.com --owner-name "Veluno Admin" --plan <plan>
+   posctl tenant provision --slug minto-mart --name "Minto Mart" --owner-email store@mintobill.com --owner-name "Minto Mart Admin" --plan <plan>
    ```
-   - Choose a plan that allows **2 stores**, the **online shop** and every module.
+   - Use the plan `trial` or `custom`. Growth and Shop Pro start read-only until paid, and the seed can't run on a read-only shop.
 2. **Set the owner's password** from the welcome email link.
    - The app needs **at least 12 characters**.
 3. **Generate the pictures** into `demo-images/`.
@@ -200,7 +200,7 @@ Every prompt below uses the **product style**. Products with sizes and colours h
    ```sh
    cd backend
    SEED_PASSWORD='<owner password>' SEED_STAFF_PASSWORD='<12+ chars>' \
-     go run ./tools/seed -kind veluno -url https://veluno.mintobill.com \
-     -email store@veluno.com -images ../demo-images
+     go run ./tools/seed -kind minto-mart -url https://minto-mart.mintobill.com \
+     -email store@mintobill.com -images ../demo-images
    ```
    - It is safe to run again: it only adds what is missing.

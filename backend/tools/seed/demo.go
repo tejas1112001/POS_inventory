@@ -1,6 +1,6 @@
 package main
 
-// The extra steps for -kind veluno, the full demo shop. Each step checks
+// The extra steps for -kind minto-mart, the full demo shop. Each step checks
 // what is already there first, so running the seed again is safe.
 
 import (
@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	mainStoreName   = "Veluno Koramangala"
-	branchStoreName = "Veluno Indiranagar"
+	mainStoreName   = "Minto Mart Koramangala"
+	branchStoreName = "Minto Mart Indiranagar"
 )
 
 // ------------------------------------------------------------- pictures
@@ -109,7 +109,7 @@ func (s *seeder) upload(path, purpose string) string {
 
 // withImage adds "image" to a new record's body when its picture exists.
 func (s *seeder) withImage(body map[string]any, folder, name string) map[string]any {
-	if s.kind != "veluno" {
+	if s.kind != "minto-mart" {
 		return body
 	}
 	if u := s.upload(s.picture(folder, name), purposes[folder]); u != "" {
@@ -125,14 +125,14 @@ func (s *seeder) withImage(body map[string]any, folder, name string) map[string]
 func (s *seeder) setupShop() {
 	set := s.c.do("GET", "/api/settings", nil, nil).obj()
 	body := map[string]any{
-		"businessName": "Veluno", "legalName": "Veluno Lifestyle Pvt Ltd",
+		"businessName": "Minto Mart", "legalName": "Minto Mart Retail Pvt Ltd",
 		"address": "80 Feet Road, Koramangala 4th Block\nBengaluru, Karnataka 560034",
-		"phone":   "+91 98450 00100", "email": "store@veluno.com",
+		"phone":   "+91 98450 00100", "email": "store@mintobill.com",
 		"currency": "INR", "locale": "en-IN", "timezone": "Asia/Kolkata",
 		"taxLabel": "GST", "stateCode": "29", "taxRegistrationNo": gstin("29AAAAA0000A1Z"), "taxSplit": "cgst_sgst",
-		"pricesIncludeTax": true, "maxDiscountPct": 15, "invoicePrefix": "VEL",
-		"receiptHeader":    "Thank you for shopping at Veluno!",
-		"receiptFooter":    "Exchanges within 15 days with this receipt.\nFollow us @veluno.store",
+		"pricesIncludeTax": true, "maxDiscountPct": 15, "invoicePrefix": "MM",
+		"receiptHeader":    "Thank you for shopping at Minto Mart!",
+		"receiptFooter":    "Exchanges within 15 days with this receipt.\nShop online: minto-mart.mintobill.com",
 		"showMrpOnReceipt": true, "lowStockEmail": false, "receiptPaper": "80mm",
 	}
 	if str(set["logo"]) == "" {
@@ -143,7 +143,7 @@ func (s *seeder) setupShop() {
 	if r := s.c.do("PUT", "/api/settings", body, nil); r.code != 200 {
 		fail("shop settings: %d %s", r.code, r.raw)
 	}
-	fmt.Fprintln(os.Stdout, "shop settings: Veluno, GSTIN", gstin("29AAAAA0000A1Z"))
+	fmt.Fprintln(os.Stdout, "shop settings: Minto Mart, GSTIN", gstin("29AAAAA0000A1Z"))
 
 	all := []string{"product_attributes", "barcode_labels", "stock_counts", "batch_expiry"}
 	if r := s.c.do("PUT", "/api/settings/business", map[string]any{"modules": all}, nil); r.code != 200 {
@@ -161,7 +161,7 @@ func (s *seeder) setupShop() {
 	if r := s.c.do("PUT", "/api/settings/batches", map[string]any{"nearExpiryDays": 90, "minDaysToSell": 15, "expiryDigest": false}, nil); r.code != 200 {
 		fail("batch rules: %d %s", r.code, r.raw)
 	}
-	lay := map[string]any{"layouts": []any{map[string]any{"id": "veluno-tag", "name": "Veluno tag 50 x 30",
+	lay := map[string]any{"layouts": []any{map[string]any{"id": "minto-mart-tag", "name": "Minto Mart tag 50 x 30",
 		"pageWidth": 50, "pageHeight": 30, "marginTop": 0, "marginLeft": 0, "labelWidth": 50, "labelHeight": 30,
 		"columns": 1, "rows": 1, "gapX": 0, "gapY": 0, "fields": []string{"name", "variant", "price", "mrp", "barcode", "barcodeText"}}}}
 	if r := s.c.do("PUT", "/api/settings/labels", lay, nil); r.code != 200 {
@@ -332,8 +332,8 @@ func (s *seeder) staff() {
 		users[strings.ToLower(str(it.(map[string]any)["email"]))] = true
 	}
 	for _, u := range []struct{ name, email, role string }{
-		{"Ritika Bhat", "manager@veluno.com", "Store Manager"},
-		{"Manoj Gowda", "cashier@veluno.com", "Biller"},
+		{"Ritika Bhat", "manager@mintobill.com", "Store Manager"},
+		{"Manoj Gowda", "cashier@mintobill.com", "Biller"},
 	} {
 		if users[u.email] || roles[u.role] == 0 {
 			continue
@@ -346,7 +346,7 @@ func (s *seeder) staff() {
 		}
 		s.made["users"]++
 	}
-	fmt.Fprintln(os.Stdout, "staff: manager@veluno.com (Store Manager), cashier@veluno.com (Biller)")
+	fmt.Fprintln(os.Stdout, "staff: manager@mintobill.com (Store Manager), cashier@mintobill.com (Biller)")
 }
 
 // morePurchases: one order received in part and one still on order.
@@ -361,16 +361,16 @@ func (s *seeder) morePurchases() {
 		v := s.varByName(n)
 		return map[string]any{"productId": v.pid, "variantId": v.vid, "storeId": s.store, "quantity": q, "unitPrice": round2(v.price * 0.78)}
 	}
-	if !have["SEED-VE-P05"] {
+	if !have["SEED-MI-P05"] {
 		lines := []map[string]any{}
 		for _, n := range items {
 			lines = append(lines, line(n, 12))
 		}
-		r := s.c.do("POST", "/api/purchases", map[string]any{"reference": "SEED-VE-P05", "date": day(-6), "status": "Ordered",
+		r := s.c.do("POST", "/api/purchases", map[string]any{"reference": "SEED-MI-P05", "date": day(-6), "status": "Ordered",
 			"paid": 0, "supplierId": sup, "note": "Seed data: half delivered", "purchaseItems": lines},
 			map[string]string{"Idempotency-Key": "seed-seed-ve-p05"})
 		if r.code != 201 {
-			fail("purchase SEED-VE-P05: %d %s", r.code, r.raw)
+			fail("purchase SEED-MI-P05: %d %s", r.code, r.raw)
 		}
 		s.made["purchases"]++
 		rec := []map[string]any{}
@@ -382,17 +382,17 @@ func (s *seeder) morePurchases() {
 			fmt.Fprintf(os.Stdout, "  part receipt skipped: %d %s\n", x.code, x.raw)
 		}
 	}
-	if !have["SEED-VE-P06"] {
-		r := s.c.do("POST", "/api/purchases", map[string]any{"reference": "SEED-VE-P06", "date": day(-1), "status": "Ordered",
+	if !have["SEED-MI-P06"] {
+		r := s.c.do("POST", "/api/purchases", map[string]any{"reference": "SEED-MI-P06", "date": day(-1), "status": "Ordered",
 			"paid": 0, "supplierId": s.ids["suppliers"][s.d.suppliers[2].name], "note": "Seed data: on order",
 			"purchaseItems": []map[string]any{line("Leather Wallet", 10), line("Cotton Socks (3 pairs)", 20)}},
 			map[string]string{"Idempotency-Key": "seed-seed-ve-p06"})
 		if r.code != 201 {
-			fail("purchase SEED-VE-P06: %d %s", r.code, r.raw)
+			fail("purchase SEED-MI-P06: %d %s", r.code, r.raw)
 		}
 		s.made["purchases"]++
 	}
-	fmt.Fprintln(os.Stdout, "purchases: SEED-VE-P05 (part received), SEED-VE-P06 (on order)")
+	fmt.Fprintln(os.Stdout, "purchases: SEED-MI-P05 (part received), SEED-MI-P06 (on order)")
 }
 
 // branchStock stocks the second store, gives one item a store price
@@ -406,7 +406,7 @@ func (s *seeder) branchStock() {
 		"Canvas Tote Bag", "Copper Water Bottle 1L"}
 	have := false
 	for _, it := range s.c.all("/api/purchases") {
-		if str(it.(map[string]any)["reference"]) == "SEED-VE-B01" {
+		if str(it.(map[string]any)["reference"]) == "SEED-MI-B01" {
 			have = true
 		}
 	}
@@ -418,11 +418,11 @@ func (s *seeder) branchStock() {
 			lines = append(lines, map[string]any{"productId": v.pid, "variantId": v.vid, "storeId": s.branch, "quantity": 15, "unitPrice": round2(v.price * 0.78)})
 			stock[v] = 15
 		}
-		r := s.c.do("POST", "/api/purchases", map[string]any{"reference": "SEED-VE-B01", "date": day(-25), "status": "Received",
+		r := s.c.do("POST", "/api/purchases", map[string]any{"reference": "SEED-MI-B01", "date": day(-25), "status": "Received",
 			"paid": 0, "supplierId": s.ids["suppliers"][s.d.suppliers[0].name], "note": "Seed data: Indiranagar opening stock", "purchaseItems": lines},
 			map[string]string{"Idempotency-Key": "seed-seed-ve-b01"})
 		if r.code != 201 {
-			fail("purchase SEED-VE-B01: %d %s", r.code, r.raw)
+			fail("purchase SEED-MI-B01: %d %s", r.code, r.raw)
 		}
 		s.made["purchases"]++
 		// Paid in part later (supplier payment).
@@ -505,7 +505,7 @@ func (s *seeder) sale(note string, body map[string]any, pay func(total float64) 
 	}
 	body["payments"] = pay(num(q.obj()["total"]))
 	body["note"] = note
-	r := s.c.do("POST", "/api/sales", body, map[string]string{"Idempotency-Key": "seed-veluno-" + fileSlug(note)})
+	r := s.c.do("POST", "/api/sales", body, map[string]string{"Idempotency-Key": "seed-minto-mart-" + fileSlug(note)})
 	if r.code != 201 {
 		fmt.Fprintf(os.Stdout, "  %s skipped: %d %s\n", note, r.code, r.raw)
 		return false
@@ -579,7 +579,7 @@ func (s *seeder) creditAndStoreCredit() {
 	if pays := s.c.do("GET", fmt.Sprintf("/api/customers/%v/payments", cafe), nil, nil).list(); len(pays) == 0 {
 		r := s.c.do("POST", fmt.Sprintf("/api/customers/%v/payments", cafe), map[string]any{"amount": 1000, "method": "upi",
 			"reference": "UPI-DEMO-7781", "note": "Part payment of the monthly bill", "storeId": s.store},
-			map[string]string{"Idempotency-Key": "seed-veluno-dues-1"})
+			map[string]string{"Idempotency-Key": "seed-minto-mart-dues-1"})
 		if r.code != 201 {
 			fmt.Fprintf(os.Stdout, "  dues collection skipped: %d %s\n", r.code, r.raw)
 		} else {
@@ -591,7 +591,7 @@ func (s *seeder) creditAndStoreCredit() {
 	bal := s.c.do("GET", fmt.Sprintf("/api/customers/%v/store-credit", sc), nil, nil).obj()
 	if entries, _ := bal["entries"].([]any); len(entries) == 0 {
 		r := s.c.do("POST", fmt.Sprintf("/api/customers/%v/store-credit/adjust", sc), map[string]any{"amount": 500,
-			"reason": "Goodwill credit: late alteration"}, map[string]string{"Idempotency-Key": "seed-veluno-store-credit-1"})
+			"reason": "Goodwill credit: late alteration"}, map[string]string{"Idempotency-Key": "seed-minto-mart-store-credit-1"})
 		if r.code != 200 && r.code != 201 {
 			fmt.Fprintf(os.Stdout, "  store credit skipped: %d %s\n", r.code, r.raw)
 		}
@@ -646,7 +646,7 @@ func (s *seeder) stockWork() {
 		mug := s.varByName("Ceramic Coffee Mug 350ml")
 		r := s.c.do("POST", "/api/stock-adjustments", map[string]any{"variantId": mug.vid, "productId": mug.pid, "storeId": s.store,
 			"type": "Subtraction", "quantity": 1, "reason": "Broken on the shelf", "note": "Demo: dropped while restocking"},
-			map[string]string{"Idempotency-Key": "seed-veluno-adjust-1"})
+			map[string]string{"Idempotency-Key": "seed-minto-mart-adjust-1"})
 		if r.code != 201 && r.code != 200 {
 			fmt.Fprintf(os.Stdout, "  stock adjustment skipped: %d %s\n", r.code, r.raw)
 		} else {
@@ -762,7 +762,7 @@ func (s *seeder) batchWork() {
 	}
 	if x := s.c.do("POST", "/api/write-offs", map[string]any{"storeId": s.store, "reason": "damaged", "note": "Demo: bottle cracked in delivery",
 		"lines": []any{map[string]any{"batchId": b["id"], "quantity": 1, "from": "stock"}}},
-		map[string]string{"Idempotency-Key": "seed-veluno-writeoff-1"}); x.code == 409 && strings.Contains(x.raw, "Idempotency-Key") {
+		map[string]string{"Idempotency-Key": "seed-minto-mart-writeoff-1"}); x.code == 409 && strings.Contains(x.raw, "Idempotency-Key") {
 		return // made by an earlier run
 	} else if x.code != 201 && x.code != 200 {
 		fmt.Fprintf(os.Stdout, "  write-off skipped: %d %s\n", x.code, x.raw)
@@ -779,7 +779,7 @@ func (s *seeder) onlineShop() {
 		desc, hours, phone string
 		logo, banner       string
 	}
-	shops := []st{{s.store, "Veluno is a neighbourhood lifestyle store in Koramangala: organic pantry staples, wellness, linen and cotton clothing, shoes and slow-living home goods.",
+	shops := []st{{s.store, "Minto Mart is a neighbourhood lifestyle store in Koramangala: organic pantry staples, wellness, linen and cotton clothing, shoes and slow-living home goods.",
 		"Mon-Sun 10:00-21:30", "+91 98450 00100", "store-logo", "banner"}}
 	if s.branch != 0 {
 		shops = append(shops, st{s.branch, "Our Indiranagar corner: coffee, chocolate and gifts to take home.",
@@ -822,7 +822,7 @@ func (s *seeder) onlineShop() {
 // campaign saves an email campaign as a draft. It is never sent.
 func (s *seeder) campaign() {
 	for _, it := range s.c.do("GET", "/api/campaigns", nil, nil).list() {
-		if strings.HasPrefix(str(it.(map[string]any)["name"]), "New Year at Veluno") {
+		if strings.HasPrefix(str(it.(map[string]any)["name"]), "New Year at Minto Mart") {
 			return
 		}
 	}
@@ -832,9 +832,9 @@ func (s *seeder) campaign() {
 			ids = append(ids, s.ids["customers"][c.name])
 		}
 	}
-	html := `<h1>New Year at Veluno</h1><p>Start 2027 slow and easy: 15% off linen, candles and wellness from 26 December to 5 January.</p>` +
-		`<p>Visit us in Koramangala or Indiranagar, or browse the online shop.</p><p>See you soon,<br>Team Veluno</p>`
-	r := s.c.do("POST", "/api/campaigns", map[string]any{"name": "New Year at Veluno (draft)", "subject": "15% off to start 2027 at Veluno",
+	html := `<h1>New Year at Minto Mart</h1><p>Start 2027 slow and easy: 15% off linen, candles and wellness from 26 December to 5 January.</p>` +
+		`<p>Visit us in Koramangala or Indiranagar, or browse the online shop.</p><p>See you soon,<br>Team Minto Mart</p>`
+	r := s.c.do("POST", "/api/campaigns", map[string]any{"name": "New Year at Minto Mart (draft)", "subject": "15% off to start 2027 at Minto Mart",
 		"html": html, "audience": "selected", "customerIds": ids}, nil)
 	if r.code != 201 && r.code != 200 {
 		fmt.Fprintf(os.Stdout, "  campaign draft skipped: %d %s\n", r.code, r.raw)
@@ -843,9 +843,9 @@ func (s *seeder) campaign() {
 	s.made["campaign drafts"]++
 }
 
-// printImageList prints every picture path the veluno seed looks for.
+// printImageList prints every picture path the minto-mart seed looks for.
 func printImageList() {
-	d := velunoData()
+	d := mintoMartData()
 	for _, f := range []string{"logo", "store-logo", "banner", "branch-banner"} {
 		fmt.Fprintln(os.Stdout, "shop/"+f+".png")
 	}
