@@ -30,7 +30,7 @@ import {
   Store,
 } from 'lucide-react';
 
-export const REPORT_PATHS = ['/reports', '/sales-report', '/purchase-report', '/customer-report', '/customer-due-report', '/reports/expiry', '/reports/gst'];
+export const REPORT_PATHS = ['/reports', '/sales-report', '/purchase-report', '/customer-report', '/customer-due-report', '/reports/expiry', '/reports/gst', '/reports/profit'];
 
 export const NAV = [
   { title: 'Overview', items: [{ label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, perm: ['dashboard', 'view'] }] },
@@ -125,6 +125,7 @@ export const TITLES = {
   '/write-offs': 'Write-offs',
   '/reports/expiry': 'Reports',
   '/reports/gst': 'Reports',
+  '/reports/profit': 'Reports',
   '/purchases': 'Purchases',
   '/add-purchase': 'New purchase',
   '/categories': 'Categories',

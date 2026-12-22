@@ -15,6 +15,8 @@ export default function ReportTabs() {
     hasModule('batch_expiry') && { to: '/reports/expiry', label: 'Expiry' },
     // GST returns cover the whole shop (the server needs sales:view_all).
     hasPermission('sales', 'view_all') && { to: '/reports/gst', label: 'GST returns' },
+    // Profit & loss covers the whole shop and shows cost prices.
+    hasPermission('sales', 'view_all') && hasPermission('purchases', 'view') && { to: '/reports/profit', label: 'Profit & loss' },
   ].filter(Boolean);
   return <TabBar label="Reports" tabs={tabs} className="mb-3" />;
 }

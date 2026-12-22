@@ -73,6 +73,13 @@ func (a *API) Mount(rt *rbac.Router) {
 	rt.Handle(http.MethodGet, "/reports/gst/gstins", req("reports", "view"), a.gstGSTINs)
 	rt.Handle(http.MethodGet, "/reports/gst", req("reports", "view"), a.gstReport)
 	rt.Handle(http.MethodGet, "/reports/gst/export", req("reports", "export"), a.gstExport)
+	// Profit & loss and expenses (docs/PROFIT_LOSS_REPORT.md).
+	rt.Handle(http.MethodGet, "/reports/profit", req("reports", "view"), a.profitReport)
+	rt.Handle(http.MethodGet, "/reports/profit/export", req("reports", "export"), a.profitExport)
+	rt.Handle(http.MethodGet, "/expenses", req("expenses", "view"), a.getExpenses)
+	rt.Handle(http.MethodPost, "/expenses", req("expenses", "manage"), a.createExpense)
+	rt.Handle(http.MethodPut, "/expenses/{id}", req("expenses", "manage"), a.updateExpense)
+	rt.Handle(http.MethodDelete, "/expenses/{id}", req("expenses", "manage"), a.deleteExpense)
 }
 
 func tenant(r *http.Request) tenancy.Tenant {

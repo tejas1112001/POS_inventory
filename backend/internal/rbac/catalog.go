@@ -116,6 +116,9 @@ var Catalog = []Permission{
 	{"campaigns", "view", "View email campaigns"},
 	{"campaigns", "manage", "Create email campaigns and templates"},
 	{"campaigns", "send", "Send and schedule email campaigns"},
+	// Profit & loss report (docs/PROFIT_LOSS_REPORT.md): owner and admin.
+	{"expenses", "view", "View expenses"},
+	{"expenses", "manage", "Add, edit and delete expenses"},
 }
 
 // ownerOnlyKeys are single permissions the admin system role does not get
