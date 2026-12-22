@@ -52,3 +52,10 @@ export function toneOf(text, n) {
   for (const c of String(text || '')) h = (h * 31 + c.codePointAt(0)) >>> 0;
   return h % n;
 }
+
+// shortStoreName drops the business name from the front of a store's name,
+// which the header already shows: "Minto Mart Koramangala" → "Koramangala".
+export function shortStoreName(storeName, businessName) {
+  const rest = storeName.toLowerCase().startsWith(`${businessName.toLowerCase()} `) ? storeName.slice(businessName.length + 1) : '';
+  return rest.replace(/^[\s,–-]+/, '') || storeName;
+}

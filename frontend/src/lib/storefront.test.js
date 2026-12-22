@@ -1,7 +1,7 @@
 // Unit tests for the storefront's prices and options. Run with `npm run test:unit`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { optionLabel, optionText, percentOff, toneOf, variantPrice, wasPrice } from './storefront.js';
+import { optionLabel, optionText, percentOff, shortStoreName, toneOf, variantPrice, wasPrice } from './storefront.js';
 
 const product = (over = {}) => ({
   price: 500, finalPrice: 500, mrp: 600, hasDiscount: false, discountType: null, discountValue: 0, taxType: 'Inclusive',
@@ -53,4 +53,12 @@ test('option names', () => {
 test('a text always gets the same tile colour', () => {
   assert.equal(toneOf('First Aid', 5), toneOf('First Aid', 5));
   assert.ok(toneOf('', 5) < 5);
+});
+
+test('store names drop the business name the header already shows', () => {
+  assert.equal(shortStoreName('Minto Mart Koramangala', 'Minto Mart'), 'Koramangala');
+  assert.equal(shortStoreName('Minto Mart - Pune', 'minto mart'), 'Pune');
+  assert.equal(shortStoreName('Main Store', 'Minto Mart'), 'Main Store');
+  assert.equal(shortStoreName('Minto Mart', 'Minto Mart'), 'Minto Mart');
+  assert.equal(shortStoreName('Minto Martin Road', 'Minto Mart'), 'Minto Martin Road');
 });

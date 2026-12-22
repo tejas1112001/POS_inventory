@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowUpDown, ChevronRight, Clock, LayoutGrid, LogIn, MapPin, PackageSearch, Phone, Search, ShoppingBag, Store, X } from 'lucide-react';
+import { ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, Clock, LayoutGrid, LogIn, MapPin, PackageSearch, Phone, Search, ShoppingBag, Star, Store, X } from 'lucide-react';
 import { toast } from '../../shared/toast/store';
 import { EmptyBag, Waves } from '@/components/storefront/Art';
 import ProductCard from '@/components/storefront/ProductCard';
@@ -8,6 +8,7 @@ import ProductDialog from '@/components/storefront/ProductDialog';
 import { mapsHref, telHref } from '@/components/storefront/links';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { shortStoreName } from '@/lib/storefront';
 import { cn } from '@/lib/utils';
 
 const SORTS = [
@@ -150,21 +151,26 @@ function useLinkedProduct(api, enabled, productId, loaded, onMissing) {
 }
 
 // StoreSwitcher moves between the tenant's public stores: the default one
-// lives at /, the others at /shop/:slug. Hidden with fewer than two.
-function StoreSwitcher({ stores, current, homeSlug }) {
+// lives at /, the others at /shop/:slug.
+function StoreSwitcher({ stores, shop, homeSlug }) {
   const navigate = useNavigate();
-  if (stores.length < 2 || !stores.some((s) => s.slug === current)) return null;
   const path = (slug) => (homeSlug && slug.toLowerCase() === homeSlug.toLowerCase() ? '/' : `/shop/${encodeURIComponent(slug)}`);
   return (
-    <label className="shrink-0">
+    <label className="relative max-w-[50%] min-w-0 shrink-0 sm:max-w-56">
       <span className="sr-only">Store</span>
-      <select value={current} onChange={(e) => navigate(path(e.target.value))} className={cn(FIELD, 'max-w-28 px-3 font-medium text-ellipsis sm:max-w-56')}>
+      <MapPin aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-primary" />
+      <select
+        value={shop.slug}
+        onChange={(e) => navigate(path(e.target.value))}
+        className={cn(FIELD, 'w-full cursor-pointer appearance-none rounded-full pr-9 pl-8.5 font-medium text-ellipsis text-navy hover:border-primary/50 sm:h-11')}
+      >
         {stores.map((s) => (
           <option key={s.slug} value={s.slug}>
-            {s.name}
+            {shortStoreName(s.name, shop.name)}
           </option>
         ))}
       </select>
+      <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground" />
     </label>
   );
 }
@@ -186,50 +192,74 @@ function placeName(shop, stores) {
 
 const ALL = 'all'; // the dropdown cannot have an empty value
 
+// FilterSelect is a dropdown on the same line as a heading.
 function FilterSelect({ label, icon: Icon, value, onChange, options, className }) {
   return (
-    <div className={cn('min-w-0', className)}>
-      <span aria-hidden="true" className="mb-1.5 block text-xs font-medium text-muted-foreground max-sm:hidden">
-        {label}
-      </span>
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger aria-label={label} className="w-full min-w-0 rounded-full bg-card px-4 font-medium hover:border-primary/50 data-[size=default]:h-11">
-          <span className="flex min-w-0 items-center gap-2">
-            <Icon className="text-primary max-sm:hidden" />
-            <span className="truncate">
-              <SelectValue />
-            </span>
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger
+        aria-label={label}
+        className={cn('min-w-0 rounded-full bg-card px-3.5 font-medium shadow-xs hover:border-primary/50 data-[size=default]:h-10 sm:px-4 sm:data-[size=default]:h-11', className)}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <Icon className="text-primary" />
+          <span className="truncate">
+            <SelectValue />
           </span>
-        </SelectTrigger>
-        <SelectContent className="max-h-[min(22rem,var(--radix-select-content-available-height))]">
-          {options.map((o) => (
-            <SelectItem key={o.value} value={o.value} className="min-h-10 pl-3 data-[state=checked]:font-semibold">
-              {o.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
+        </span>
+      </SelectTrigger>
+      <SelectContent className="max-h-[min(22rem,var(--radix-select-content-available-height))]">
+        {options.map((o) => (
+          <SelectItem key={o.value} value={o.value} className="min-h-10 pl-3 data-[state=checked]:font-semibold">
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
-// Filters is the bar above the products: the category on the left, sorting
-// on the right. On phones they share the width.
-function Filters({ categories, categoryId, onCategory, sort, onSort }) {
-  const hasCategories = categories.length > 1;
+// FeaturedRow shows the featured products in one row: swiped on a phone,
+// moved with the arrows by mouse. The cards are as wide as the grid's below,
+// with a piece of the next one showing on phones.
+function FeaturedRow({ products, productPath }) {
+  const row = useRef(null);
+  const [more, setMore] = useState({ left: false, right: false });
+  useEffect(() => {
+    const el = row.current;
+    const update = () => setMore({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
+    const ro = new ResizeObserver(update); // also runs once at the start
+    ro.observe(el);
+    el.addEventListener('scroll', update, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('scroll', update);
+    };
+  }, [products]);
+  const move = (dir) => row.current.scrollBy({ left: dir * row.current.clientWidth * 0.8, behavior: 'smooth' });
+  const arrow =
+    'absolute top-1/2 z-10 hidden size-11 -translate-y-1/2 items-center justify-center rounded-full border bg-card text-primary shadow-md hover:border-primary/50 hover:bg-teal-soft focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none sm:flex';
   return (
-    <div className={cn('grid gap-3 sm:flex', hasCategories && 'grid-cols-2')}>
-      {hasCategories && (
-        <FilterSelect
-          label="Category"
-          icon={LayoutGrid}
-          value={categoryId === null ? ALL : String(categoryId)}
-          onChange={(v) => onCategory(v === ALL ? null : Number(v))}
-          options={[{ value: ALL, label: 'All categories' }, ...categories.map((c) => ({ value: String(c.id), label: c.name }))]}
-          className="sm:w-64"
-        />
+    <div className="relative">
+      <ul
+        ref={row}
+        className="-mx-4 -my-3 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 py-3 [scrollbar-width:none] sm:gap-5 [&::-webkit-scrollbar]:hidden"
+      >
+        {products.map((p) => (
+          <li key={p.id} className="shrink-0 basis-[43%] snap-start sm:basis-[calc((100%-2.5rem)/3)] lg:basis-[calc((100%-3.75rem)/4)] xl:basis-[calc((100%-5rem)/5)]">
+            <ProductCard product={p} to={productPath(p)} />
+          </li>
+        ))}
+      </ul>
+      {more.left && (
+        <button type="button" aria-label="Previous featured products" onClick={() => move(-1)} className={cn(arrow, '-left-3')}>
+          <ChevronLeft className="size-5" />
+        </button>
       )}
-      <FilterSelect label="Sort by" icon={ArrowUpDown} value={sort} onChange={onSort} options={SORTS} className="sm:ml-auto sm:w-56" />
+      {more.right && (
+        <button type="button" aria-label="More featured products" onClick={() => move(1)} className={cn(arrow, '-right-3')}>
+          <ChevronRight className="size-5" />
+        </button>
+      )}
     </div>
   );
 }
@@ -480,18 +510,26 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
   }
 
   const filtered = !!(query || categoryId);
+  // Several stores: on a phone the picker sits beside the name and the search
+  // gets its own row. One store: everything fits in one row.
+  const manyStores = stores.length > 1 && stores.some((s) => s.slug === shop.slug);
   // Nothing listed at all: the page is just the picture, without filters.
   const empty = !filtered && !featured.length && !list.items.length && !list.loading && !list.failed;
+
+  const showFeatured = featured.length > 0 && !filtered;
+  const category = categories.find((c) => c.id === categoryId);
+  const title = showFeatured ? 'Featured' : query ? 'Search results' : category?.name || 'All products';
+  const count = `${list.total} ${list.total === 1 ? 'product' : 'products'}`;
 
   return (
     <div className={shell}>
       <header className="sticky top-0 z-30 shrink-0 border-b-2 border-teal/40 bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/85">
-        <div className={cn(WIDTH, 'flex items-center gap-3 py-2.5 sm:gap-6 sm:py-3.5')}>
-          <div className="flex max-w-[52%] min-w-0 shrink-0 items-center gap-2.5 sm:max-w-[40%] sm:gap-3">
+        <div className={cn(WIDTH, 'flex items-center gap-3 py-2.5 sm:gap-6 sm:py-3.5', manyStores && 'max-sm:flex-wrap max-sm:justify-between max-sm:gap-y-2.5')}>
+          <div className={cn('flex max-w-[52%] min-w-0 shrink-0 items-center gap-2.5 sm:max-w-[40%] sm:gap-3', manyStores && 'max-sm:max-w-none max-sm:flex-1')}>
             <ShopLogo shop={shop} className="size-9 text-base sm:size-12 sm:text-xl" />
             <h1 className="truncate text-base leading-tight font-bold text-navy sm:text-2xl">{shop.name}</h1>
           </div>
-          <div className="relative min-w-28 flex-1 sm:mx-auto sm:max-w-2xl">
+          <div className={cn('relative min-w-28 flex-1 sm:mx-auto sm:max-w-2xl', manyStores && 'max-sm:order-last max-sm:basis-full')}>
             <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-primary sm:left-4 sm:size-[18px]" />
             <input
               type="search"
@@ -504,9 +542,9 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
             />
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-9.5 -translate-y-1/2 truncate text-sm text-muted-foreground peer-[:not(:placeholder-shown)]:hidden sm:left-11 sm:text-[15px]"
+              className="pointer-events-none absolute top-1/2 right-3 left-9.5 -translate-y-1/2 truncate text-sm text-muted-foreground peer-[:not(:placeholder-shown)]:hidden sm:left-11 sm:text-[15px]"
             >
-              Search<span className="max-[399px]:hidden"> products</span>…
+              Search<span className={cn(!manyStores && 'max-[399px]:hidden')}> products</span>…
             </span>
             {text && (
               <button
@@ -523,7 +561,7 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
             {shop.phone && (
               <a
                 href={telHref(shop.phone)}
-                className="hidden items-center gap-2.5 rounded-full py-1 pr-4 pl-1 transition-colors hover:bg-teal-soft/70 md:flex"
+                className={cn('hidden items-center gap-2.5 rounded-full py-1 pr-4 pl-1 transition-colors hover:bg-teal-soft/70', manyStores ? 'lg:flex' : 'md:flex')}
               >
                 <span className="flex size-10 items-center justify-center rounded-full bg-teal-soft text-primary">
                   <Phone className="size-[18px]" />
@@ -534,35 +572,51 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
                 </span>
               </a>
             )}
-            <StoreSwitcher stores={stores} current={shop.slug} homeSlug={homeSlug} />
+            {manyStores && <StoreSwitcher stores={stores} shop={shop} homeSlug={homeSlug} />}
           </div>
         </div>
       </header>
 
       <div className="relative isolate flex shrink-0 grow flex-col overflow-hidden">
         <Waves />
-        <main className={cn(WIDTH, 'flex-1 space-y-6 py-5 sm:space-y-8 sm:py-8', empty && 'flex flex-col justify-center py-12 sm:py-16')}>
-        {featured.length > 0 && !filtered && (
-          <section aria-labelledby="featured">
-            <h2 id="featured" className="mb-4 text-xl font-bold">
-              Featured
+        <main className={cn(WIDTH, 'flex-1 space-y-5 py-5 sm:space-y-7 sm:py-8', empty && 'flex flex-col justify-center py-12 sm:py-16')}>
+        {/* The category filter stays in this line, whatever is chosen. */}
+        {!empty && (
+          <div className="flex min-h-10 items-center justify-between gap-3">
+            <h2 className="flex min-w-0 items-center gap-2 text-xl leading-tight font-bold sm:text-2xl">
+              {showFeatured && <Star aria-hidden="true" className="size-5 shrink-0 fill-current text-primary sm:size-6" />}
+              <span className="line-clamp-2">{title}</span>
             </h2>
-            <div className={GRID}>
-              {featured.map((p) => (
-                <ProductCard key={p.id} product={p} to={productPath(p)} />
-              ))}
-            </div>
-          </section>
+            {categories.length > 1 && (
+              <FilterSelect
+                label="Category"
+                icon={LayoutGrid}
+                value={categoryId === null ? ALL : String(categoryId)}
+                onChange={(v) => setCategoryId(v === ALL ? null : Number(v))}
+                options={[{ value: ALL, label: 'All categories' }, ...categories.map((c) => ({ value: String(c.id), label: c.name }))]}
+                className="w-44 shrink-0 sm:w-60"
+              />
+            )}
+          </div>
         )}
+        {showFeatured && <FeaturedRow products={featured} productPath={productPath} />}
 
-        <section aria-labelledby="products" className="space-y-5 sm:space-y-6">
-          <h2 id="products" className="sr-only">
-            Products
-          </h2>
-          {!empty && <Filters categories={categories} categoryId={categoryId} onCategory={setCategoryId} sort={sort} onSort={setSort} />}
+        <section aria-label="Products" className="space-y-4 sm:space-y-6">
+          {!empty && (
+            <div className="flex items-center justify-between gap-3">
+              {showFeatured ? (
+                <h2 className="shrink-0 text-xl leading-tight font-bold sm:text-2xl">All products</h2>
+              ) : (
+                <p aria-hidden="true" className="shrink-0 text-sm text-muted-foreground">
+                  {list.loading || list.failed ? '' : count}
+                </p>
+              )}
+              <FilterSelect label="Sort by" icon={ArrowUpDown} value={sort} onChange={setSort} options={SORTS} className="w-44 sm:w-60" />
+            </div>
+          )}
           {/* Not shown; tells screen readers what a search or filter found. */}
           <p className="sr-only" aria-live="polite">
-            {list.loading || list.failed ? '' : `${list.total} ${list.total === 1 ? 'product' : 'products'}`}
+            {list.loading || list.failed ? '' : count}
           </p>
 
           {list.failed && !list.loading ? (
