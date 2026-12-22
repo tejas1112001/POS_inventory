@@ -305,6 +305,7 @@ A single product has one SKU, one price, and one inventory per store.
    - Choose **Product Type** = `Single Product`.
    - Enter **Quantity** (initial stock at the selected store).
    - Enter **Price**.
+   - Enter **Purchase Price** (optional): what you pay for one unit.
    - Enter **MRP** (optional): the maximum retail price printed on the pack, tax included. If the price with tax is above the MRP, the form warns you; you can still save and sell.
    - Select **Tax Type** (Exclusive/Inclusive) and **Tax** rate (IGST 8%, GST 5%, SGST 4%).
    - Set **Discount Type** (Percentage/Fixed) and **Discount Value**.
@@ -325,10 +326,12 @@ A variable product has multiple variants, each with its own SKU, price, and stoc
    - **Variant Value** — the value (e.g., `Red`).
    - **SKU** — unique identifier (e.g., `FD001-RED`).
    - **Quantity** — initial stock for this variant.
+   - **Purchase price** — optional, what you pay for one unit.
    - **Price** — selling price for this variant.
    - **MRP** — optional printed maximum retail price, tax included (warned about when the price is above it).
-4. Add more rows as needed (e.g., `Color / Blue / FD001-BLUE`).
-5. Click **Save**.
+4. Add more rows as needed (e.g., `Color / Blue / FD001-BLUE`): **+** on a row adds one below it, **Add variant** adds one at the end, and **×** removes a row. Rows left empty are skipped.
+5. Under **Custom Fields**, tick **Manufacturer** to record who makes the product.
+6. Click **Save**.
 
 ---
 

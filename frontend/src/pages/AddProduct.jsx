@@ -1,5 +1,5 @@
 import { toast } from '../../shared/toast/store';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import FormFooter from '../components/forms/FormFooter';
 import FormPageLayout, { FormCard, FormBody } from '../components/forms/FormPageLayout';
 import FormStepper from '../components/forms/FormStepper';
@@ -100,11 +100,35 @@ const AddProduct = () => {
     const w = {};
     const single = mrpWarning({ price: val('price'), mrp: val('mrp'), mrpPack: val('mrpPack'), ...tax }, formatCurrency);
     if (single) w.single = single;
-    for (const i of [1, 2]) {
+    for (let i = 1; form.elements.namedItem(`variantPrice${i}`); i++) {
       const m = mrpWarning({ price: val(`variantPrice${i}`), mrp: val(`variantMrp${i}`), ...tax }, formatCurrency);
       if (m) w[i] = m;
     }
     setMrpWarn(w);
+  };
+  const formRef = useRef(null);
+  // The variant rows of a variable product. Inputs are named by position
+  // (variantSKU1, variantSKU2, …), so a removed row's neighbours move up.
+  const nextRowId = useRef(3);
+  const [variantRows, setVariantRows] = useState(() => [{ id: 1 }, { id: 2 }]);
+  // The chosen Variant Attribute (Color, Size, Material): new rows start with it.
+  const [variantAttr, setVariantAttr] = useState('');
+  const addVariantRow = (after) =>
+    setVariantRows((rows) => {
+      const row = { id: nextRowId.current++ };
+      const at = after == null ? rows.length : rows.findIndex((r) => r.id === after) + 1;
+      return [...rows.slice(0, at), row, ...rows.slice(at)];
+    });
+  const removeVariantRow = (id) => setVariantRows((rows) => (rows.length > 1 ? rows.filter((r) => r.id !== id) : rows));
+  // The warnings follow the rows when one is added or removed.
+  useEffect(() => {
+    if (formRef.current) checkMrp(formRef.current);
+  }, [variantRows]); // eslint-disable-line react-hooks/exhaustive-deps -- checkMrp reads the form
+  // The − and + next to a variant's quantity.
+  const bumpQty = (e, delta) => {
+    const input = e.currentTarget.parentElement.querySelector('input');
+    if (!input) return;
+    input.value = String(Math.max(0, (Number(input.value) || 0) + delta));
   };
   
   const navigate = useNavigate();  
@@ -238,7 +262,7 @@ const AddProduct = () => {
           price: parseFloat(data.price) || 0,
           mrp: mrpBody(data.mrp),
           mrpPack: mrpPackBody(data.mrpPack),
-          cost: 0,
+          cost: parseFloat(data.cost) || 0,
           weight: 0,
           attributes: {},
           expiryDate: data.expiryDate || null,
@@ -250,18 +274,24 @@ const AddProduct = () => {
           }]
         }];
       } else if (data.productType === 'variable') {
-        let index = 1;
-        while (data[`variantAttribute${index}`]) {
+        // Every row, in order; a row left completely empty is skipped.
+        for (let index = 1; index <= variantRows.length; index++) {
+          const val = (k) => String(data[`${k}${index}`] ?? '').trim();
+          if (['variantValue', 'variantSKU', 'variantQuantity', 'variantCost', 'variantPrice', 'variantMrp'].every((k) => !val(k))) continue;
+          const attr = val('variantAttribute') || variantAttr;
+          if (val('variantValue') && !attr) {
+            goToStep(1);
+            toast.error(`Variant row ${index}: choose the Variant Attribute or type the Variation (Color, Size…).`);
+            return;
+          }
           variants.push({
-            sku: data[`variantSKU${index}`],
+            sku: val('variantSKU'),
             itemBarcode: '',
             price: parseFloat(data[`variantPrice${index}`]) || 0,
             mrp: mrpBody(data[`variantMrp${index}`]),
-            cost: 0,
+            cost: parseFloat(data[`variantCost${index}`]) || 0,
             weight: 0,
-            attributes: {
-              [data[`variantAttribute${index}`]]: data[`variantValue${index}`]
-            },
+            attributes: val('variantValue') ? { [attr]: val('variantValue') } : {},
             expiryDate: data.expiryDate || null,
             manufacturedDate: data.manufacturedDate || null,
             inventories: [{
@@ -270,7 +300,11 @@ const AddProduct = () => {
               quantityAlert: roundQty(data.quantityAlert)
             }]
           });
-          index++;
+        }
+        if (!variants.length) {
+          goToStep(1);
+          toast.error('Fill in at least one variant row.');
+          return;
         }
       }
       
@@ -291,6 +325,8 @@ const AddProduct = () => {
         discountValue: data.discountType ? data.discountValue : null,
         // The chosen warranty (data.warranties is only the tick box that shows it).
         warranties: data.warranty || null,
+        // The maker's name, when its field is shown.
+        manufacturer: customFields.manufacturer ? (data.manufacturerName || '').trim() || null : null,
         barcodeSymbology: data.barcodeSymbology,
         sellingType: data.sellingType,
         image: data.image,
@@ -352,7 +388,7 @@ const AddProduct = () => {
       {/* Only onChange, never onInput: a dropdown sends "input" before "change".
           Saving state on "input" drew the form again in between, which put the
           dropdown back to its old value before its own onChange could read it. */}
-      <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit} onChange={(e) => checkMrp(e.currentTarget)} noValidate>
+      <form ref={formRef} className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit} onChange={(e) => checkMrp(e.currentTarget)} noValidate>
         <FormCard>
           <FormBody>
             <FormStepper
@@ -673,6 +709,19 @@ const AddProduct = () => {
                 </div>
 
                 <div>
+                  <label htmlFor="cost" className="block text-sm font-medium text-gray-700 mb-1">
+                    Purchase Price
+                  </label>
+                  <input
+                    id="cost"
+                    name="cost"
+                    type="number"
+                    step="0.01" min="0" className="w-full px-3 py-2 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                    placeholder="What you pay for one unit (optional)"
+                  />
+                </div>
+
+                <div>
                   <label htmlFor="mrp" className="block text-sm font-medium text-gray-700 mb-1">
                     MRP
                   </label>
@@ -807,7 +856,8 @@ const AddProduct = () => {
                     aria-label="Variant attribute"
                     defaultValue=""
                     onChange={(e) => {
-                      for (const i of [1, 2]) {
+                      setVariantAttr(e.target.value);
+                      for (let i = 1; i <= variantRows.length; i++) {
                         const input = e.target.form?.elements.namedItem(`variantAttribute${i}`);
                         if (input) input.value = e.target.value;
                       }
@@ -829,133 +879,119 @@ const AddProduct = () => {
                         <th>Variant value</th>
                         <th>SKU</th>
                         <th>Quantity</th>
+                        <th>Purchase price</th>
                         <th>Price</th>
                         <th>MRP</th>
                         <th>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
-                      <tr>
-                        <td className="px-4 py-3">
-                          <input name="variantAttribute1"
-                            type="text" 
-                            className="w-full px-2 py-1 border border-gray-600 rounded focus:ring-blue-500 focus:border-blue-500"
-                            placeholder="Color"
-                          />
-                        </td>
-                        <td className="px-4 py-3">
-                          <input name="variantValue1"
-                            type="text" 
-                            className="w-full px-2 py-1 border border-gray-600 rounded focus:ring-blue-500 focus:border-blue-500"
-                            placeholder="Red"
-                          />
-                        </td>
-                        <td className="px-4 py-3">
-                          <input name="variantSKU1"
-                            type="text" 
-                            className="w-full px-2 py-1 border border-gray-600 rounded focus:ring-blue-500 focus:border-blue-500"
-                            placeholder="FD001-RED"
-                          />
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center">
-                            <button type="button" className="px-2 py-1 bg-gray-200 rounded-l" aria-hidden="true" tabIndex={-1}>-</button>
-                            <input name="variantQuantity1"
-                              type="number" step={qtyStep(allowFraction)} min="0"
-                              className="w-16 px-2 py-1 border-y border-gray-600 text-center"
-                              placeholder="10"
-                            />
-                            <button type="button" className="px-2 py-1 bg-gray-200 rounded-r" aria-hidden="true" tabIndex={-1}>+</button>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <input name="variantPrice1"
-                            type="number" 
-                            
-                            step="0.01" min="0"className="w-full px-2 py-1 border border-gray-600 rounded focus:ring-blue-500 focus:border-blue-500"
-                            placeholder="7.99"
-                          />
-                        </td>
-                        <td className="px-4 py-3">
-                          <input name="variantMrp1"
-                            type="number"
-                            step="0.01" min="0" className="w-full px-2 py-1 border border-gray-600 rounded focus:ring-blue-500 focus:border-blue-500"
-                            placeholder="Optional"
-                            aria-describedby="variantMrpWarn1"
-                          />
-                          {mrpWarn[1] && <p id="variantMrpWarn1" className="mt-1 text-xs text-danger">{mrpWarn[1]}</p>}
-                        </td>
-                        <td className="px-4 py-3 flex space-x-2">
-                          <button className="p-1 text-black hover:bg-blue-50 rounded">
-                            <PlusCircleIcon className="w-5 h-5" />
-                          </button>
-                          <button className="p-1 text-red-600 hover:bg-red-50 rounded">
-                            <XMarkIcon className="w-5 h-5" />
-                          </button>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="px-4 py-3">
-                          <input name="variantAttribute2"
-                            type="text" 
-                            className="w-full px-2 py-1 border border-gray-600 rounded focus:ring-blue-500 focus:border-blue-500"
-                            placeholder="Color"
-                          />
-                        </td>
-                        <td className="px-4 py-3">
-                          <input name="variantValue2"
-                            type="text" 
-                            className="w-full px-2 py-1 border border-gray-600 rounded focus:ring-blue-500 focus:border-blue-500"
-                            placeholder="Blue"
-                          />
-                        </td>
-                        <td className="px-4 py-3">
-                          <input name="variantSKU2"
-                            type="text" 
-                            className="w-full px-2 py-1 border border-gray-600 rounded focus:ring-blue-500 focus:border-blue-500"
-                            placeholder="FD001-BLUE"
-                          />
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center">
-                            <button type="button" className="px-2 py-1 bg-gray-200 rounded-l" aria-hidden="true" tabIndex={-1}>-</button>
-                            <input name="variantQuantity2"
-                              type="number" step={qtyStep(allowFraction)} min="0"
-                              className="w-16 px-2 py-1 border-y border-gray-600 text-center"
-                              placeholder="15"
-                            />
-                            <button type="button" className="px-2 py-1 bg-gray-200 rounded-r" aria-hidden="true" tabIndex={-1}>+</button>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <input name="variantPrice2"
-                            type="number" 
-                            
-                            step="0.01" min="0"className="w-full px-2 py-1 border border-gray-600 rounded focus:ring-blue-500 focus:border-blue-500"
-                            placeholder="7.99"
-                          />
-                        </td>
-                        <td className="px-4 py-3">
-                          <input name="variantMrp2"
-                            type="number"
-                            step="0.01" min="0" className="w-full px-2 py-1 border border-gray-600 rounded focus:ring-blue-500 focus:border-blue-500"
-                            placeholder="Optional"
-                            aria-describedby="variantMrpWarn2"
-                          />
-                          {mrpWarn[2] && <p id="variantMrpWarn2" className="mt-1 text-xs text-danger">{mrpWarn[2]}</p>}
-                        </td>
-                        <td className="px-4 py-3 flex space-x-2">
-                          <button className="p-1 text-black hover:bg-blue-50 rounded">
-                            <PlusCircleIcon className="w-5 h-5" />
-                          </button>
-                          <button className="p-1 text-red-600 hover:bg-red-50 rounded">
-                            <XMarkIcon className="w-5 h-5" />
-                          </button>
-                        </td>
-                      </tr>
+                      {variantRows.map((row, idx) => {
+                        const n = idx + 1;
+                        const example = ['Red', 'Blue'][idx];
+                        return (
+                          <tr key={row.id}>
+                            <td className="px-4 py-3">
+                              <input name={`variantAttribute${n}`}
+                                type="text"
+                                aria-label={`Variation, row ${n}`}
+                                defaultValue={variantAttr}
+                                className="w-full px-2 py-1 border border-gray-600 rounded focus:ring-blue-500 focus:border-blue-500"
+                                placeholder="Color"
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <input name={`variantValue${n}`}
+                                type="text"
+                                aria-label={`Variant value, row ${n}`}
+                                className="w-full px-2 py-1 border border-gray-600 rounded focus:ring-blue-500 focus:border-blue-500"
+                                placeholder={example || 'Value'}
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <input name={`variantSKU${n}`}
+                                type="text"
+                                aria-label={`SKU, row ${n}`}
+                                className="w-full px-2 py-1 border border-gray-600 rounded focus:ring-blue-500 focus:border-blue-500"
+                                placeholder={example ? `FD001-${example.toUpperCase()}` : 'SKU'}
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="flex items-center">
+                                <button type="button" className="px-2 py-1 bg-gray-200 rounded-l" aria-hidden="true" tabIndex={-1} onClick={(e) => bumpQty(e, -1)}>-</button>
+                                <input name={`variantQuantity${n}`}
+                                  type="number" step={qtyStep(allowFraction)} min="0"
+                                  aria-label={`Quantity, row ${n}`}
+                                  className="w-16 px-2 py-1 border-y border-gray-600 text-center"
+                                  placeholder={['10', '15'][idx] || '0'}
+                                />
+                                <button type="button" className="px-2 py-1 bg-gray-200 rounded-r" aria-hidden="true" tabIndex={-1} onClick={(e) => bumpQty(e, 1)}>+</button>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3">
+                              <input name={`variantCost${n}`}
+                                type="number"
+                                step="0.01" min="0"
+                                aria-label={`Purchase price, row ${n}`}
+                                className="w-full px-2 py-1 border border-gray-600 rounded focus:ring-blue-500 focus:border-blue-500"
+                                placeholder="Optional"
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <input name={`variantPrice${n}`}
+                                type="number"
+                                step="0.01" min="0"
+                                aria-label={`Price, row ${n}`}
+                                className="w-full px-2 py-1 border border-gray-600 rounded focus:ring-blue-500 focus:border-blue-500"
+                                placeholder="7.99"
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <input name={`variantMrp${n}`}
+                                type="number"
+                                step="0.01" min="0"
+                                aria-label={`MRP, row ${n}`}
+                                className="w-full px-2 py-1 border border-gray-600 rounded focus:ring-blue-500 focus:border-blue-500"
+                                placeholder="Optional"
+                                aria-describedby={`variantMrpWarn${n}`}
+                              />
+                              {mrpWarn[n] && <p id={`variantMrpWarn${n}`} className="mt-1 text-xs text-danger">{mrpWarn[n]}</p>}
+                            </td>
+                            <td className="px-4 py-3 flex space-x-2">
+                              <button
+                                type="button"
+                                className="p-1 text-black hover:bg-blue-50 rounded"
+                                aria-label={`Add a variant row after row ${n}`}
+                                title="Add a row below"
+                                onClick={() => addVariantRow(row.id)}
+                              >
+                                <PlusCircleIcon className="w-5 h-5" />
+                              </button>
+                              <button
+                                type="button"
+                                className="p-1 text-red-600 hover:bg-red-50 rounded disabled:opacity-40 disabled:hover:bg-transparent"
+                                aria-label={`Remove row ${n}`}
+                                title={variantRows.length > 1 ? 'Remove this row' : 'At least one row is needed'}
+                                disabled={variantRows.length <= 1}
+                                onClick={() => removeVariantRow(row.id)}
+                              >
+                                <XMarkIcon className="w-5 h-5" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => addVariantRow(null)}
+                  className="mt-3 flex items-center text-sm font-medium text-black"
+                >
+                  <PlusCircleIcon className="w-4 h-4 mr-1" aria-hidden="true" />
+                  Add variant
+                </button>
               </div>
             )}
           </div>

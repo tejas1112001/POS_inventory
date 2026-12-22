@@ -84,6 +84,7 @@ type ProductJSON struct {
 	DiscountType     *string          `json:"discountType"`
 	DiscountValue    *decimal.Decimal `json:"discountValue"`
 	Warranties       *string          `json:"warranties"`
+	Manufacturer     *string          `json:"manufacturer"`
 	BarcodeSymbology *string          `json:"barcodeSymbology"`
 	IsLocked         bool             `json:"isLocked"`
 	LockedAt         *time.Time       `json:"lockedAt"`
@@ -161,7 +162,7 @@ const (
 		EXISTS (SELECT 1 FROM store_products sp WHERE sp.product_id = p.id AND sp.is_featured AND ($2 = 0 OR sp.store_id = $2)),
 		EXISTS (SELECT 1 FROM store_products sp JOIN stores s ON s.id = sp.store_id AND s.deleted_at IS NULL
 		        WHERE sp.product_id = p.id AND sp.is_published),
-		p.attributes, p.variant_dims, p.article_no, p.tracks_batches, p.allow_fraction,
+		p.attributes, p.variant_dims, p.article_no, p.tracks_batches, p.allow_fraction, p.manufacturer,
 		coalesce(p.tax_type = 'Inclusive', (SELECT prices_include_tax_default FROM settings WHERE id = 1), false),
 		CASE WHEN p.tracks_batches THEN (SELECT jsonb_build_object(
 			'sellable', coalesce(sum(s.qty) FILTER (WHERE bt.status = 'available' AND NOT coalesce(bt.expiry_date < ` + sqlShopToday + `, false)), 0),
@@ -210,7 +211,7 @@ func load(ctx context.Context, tx tenancy.TenantTx, ids []int64, o loadOpts) ([]
 			&p.TaxType, &p.Tax, &p.HSNCode, &p.DiscountType, &p.DiscountValue, &p.Warranties, &p.BarcodeSymbology,
 			&p.CategoryID, &p.SubCategoryID, &p.BrandID, &p.UnitID, &p.SupplierID, &p.CreatedByID, &p.CreatedAt, &p.UpdatedAt,
 			&p.Category, &p.Brand, &p.Unit, &p.CreatedByName, &p.IsPublished, &p.IsFeatured, &anyPublished,
-			&p.Attributes, &p.VariantDims, &p.ArticleNo, &p.TracksBatches, &p.AllowFraction, &p.inclusive, &p.BatchStock); err != nil {
+			&p.Attributes, &p.VariantDims, &p.ArticleNo, &p.TracksBatches, &p.AllowFraction, &p.Manufacturer, &p.inclusive, &p.BatchStock); err != nil {
 			rows.Close()
 			return nil, err
 		}

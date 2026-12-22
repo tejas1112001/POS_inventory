@@ -79,6 +79,7 @@ type productIn struct {
 	DiscountType     *string     `json:"discountType"`
 	DiscountValue    money.Dec   `json:"discountValue"`
 	Warranties       *string     `json:"warranties"`
+	Manufacturer     *string     `json:"manufacturer"` // null on an update: kept; "" clears it
 	BarcodeSymbology *string     `json:"barcodeSymbology"`
 	SellingType      *string     `json:"sellingType"`
 	Image            *string     `json:"image"`
@@ -128,6 +129,10 @@ type clean struct {
 	tax, discountValue                                        *decimal.Decimal
 	categoryID, subCategoryID, brandID, unitID, supplierID    *int64
 	variants                                                  []cleanVariant
+	// manufacturer is the value written; manufacturerSet is false when the
+	// request left it out (an update keeps the product's).
+	manufacturer    *string
+	manufacturerSet bool
 	// Typed attributes (item 4). The *In fields are what the request sent
 	// (nil: keep); attrs, dims and article are the values written.
 	attrsIn   *map[string]any
@@ -254,6 +259,10 @@ func validate(in productIn) (clean, error) {
 	c.description = optText(f, "description", in.Description, 5000)
 	c.slug = optText(f, "slug", in.Slug, 200)
 	c.warranties = optText(f, "warranties", in.Warranties, 500)
+	if in.Manufacturer != nil {
+		c.manufacturerSet = true
+		c.manufacturer = optText(f, "manufacturer", in.Manufacturer, 200)
+	}
 	c.barcodeSymbology = optText(f, "barcodeSymbology", in.BarcodeSymbology, 40)
 	c.taxType = optEnum(f, "taxType", in.TaxType, "Exclusive", "Inclusive")
 	c.discountType = optEnum(f, "discountType", in.DiscountType, "Percentage", "Fixed")
@@ -512,16 +521,17 @@ func skuConflict(err error) error {
 const (
 	qInsertProduct = `INSERT INTO products (name, description, slug, status, image_file_id, selling_type, product_type, tax_type,
 		tax_rate, hsn_code, discount_type, discount_value, warranties, barcode_symbology, category_id, sub_category_id,
-		brand_id, unit_id, supplier_id, created_by, attributes, variant_dims, article_no)
+		brand_id, unit_id, supplier_id, created_by, attributes, variant_dims, article_no, manufacturer)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, NULLIF($20, 0),
-		$21::jsonb, $22::text[], $23) RETURNING id`
+		$21::jsonb, $22::text[], $23, $24) RETURNING id`
 	qInsertVariant = `INSERT INTO product_variants (product_id, sku, item_barcode, price, cost, weight, attributes, expiry_date,
 		manufactured_date, created_by, mrp, mrp_pack) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9::date, NULLIF($10, 0), $11,
 		coalesce($12, 1)) RETURNING id`
 	qUpdateProduct = `UPDATE products SET name = $2, description = $3, slug = $4, status = $5, image_file_id = $6, selling_type = $7,
 		tax_type = $8, tax_rate = $9, hsn_code = $10, discount_type = $11, discount_value = $12, warranties = $13,
 		barcode_symbology = $14, category_id = $15, sub_category_id = $16, brand_id = $17, unit_id = $18, supplier_id = $19,
-		attributes = $20::jsonb, variant_dims = $21::text[], article_no = $22, updated_at = now() WHERE id = $1`
+		attributes = $20::jsonb, variant_dims = $21::text[], article_no = $22,
+		manufacturer = CASE WHEN $23 THEN $24 ELSE manufacturer END, updated_at = now() WHERE id = $1`
 	qUpdateVariant = `UPDATE product_variants SET sku = $2, item_barcode = $3, price = $4, cost = $5, weight = $6, attributes = $7,
 		expiry_date = $8::date, manufactured_date = $9::date, mrp = CASE WHEN $10 THEN $11 ELSE mrp END,
 		mrp_pack = coalesce($12, mrp_pack), updated_at = now()
@@ -562,7 +572,7 @@ func createProductWith(ctx context.Context, tx tenancy.TenantTx, c clean, img *u
 	var id int64
 	err := tx.QueryRow(ctx, qInsertProduct, c.name, c.description, c.slug, c.status, img, c.sellingType, c.productType, c.taxType,
 		c.tax, c.hsn, c.discountType, c.discountValue, c.warranties, c.barcodeSymbology, c.categoryID, c.subCategoryID,
-		c.brandID, c.unitID, c.supplierID, userID, attrsJSON(c.attrs), c.dims, c.article).Scan(&id)
+		c.brandID, c.unitID, c.supplierID, userID, attrsJSON(c.attrs), c.dims, c.article, c.manufacturer).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
@@ -648,7 +658,7 @@ func updateProduct(ctx context.Context, tx tenancy.TenantTx, id int64, c clean, 
 	}
 	if _, err := tx.Exec(ctx, qUpdateProduct, id, c.name, c.description, c.slug, c.status, img, c.sellingType, c.taxType,
 		c.tax, c.hsn, c.discountType, c.discountValue, c.warranties, c.barcodeSymbology, c.categoryID, c.subCategoryID,
-		c.brandID, c.unitID, c.supplierID, attrsJSON(c.attrs), c.dims, c.article); err != nil {
+		c.brandID, c.unitID, c.supplierID, attrsJSON(c.attrs), c.dims, c.article, c.manufacturerSet, c.manufacturer); err != nil {
 		return err
 	}
 	ref := inventory.Ref{Type: "product", ID: id}

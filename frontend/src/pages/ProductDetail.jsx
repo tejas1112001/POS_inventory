@@ -152,7 +152,7 @@ export default function ProductDetail() {
                 <th scope="col" className="px-4 py-2 font-medium">SKU</th>
                 <th scope="col" className="px-3 py-2 text-right font-medium">Price</th>
                 <th scope="col" className="px-3 py-2 text-right font-medium">MRP</th>
-                {hasPermission('products', 'edit') && <th scope="col" className="hidden px-3 py-2 text-right font-medium md:table-cell">Cost</th>}
+                {hasPermission('products', 'edit') && <th scope="col" className="hidden px-3 py-2 text-right font-medium md:table-cell">Purchase price</th>}
                 {storeIds.map((sid) => (
                   <th key={sid} scope="col" className="px-3 py-2 text-right font-medium">
                     {storeName(sid)}
@@ -199,6 +199,7 @@ export default function ProductDetail() {
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Field label="Tax">{product.tax != null ? `${Number(product.tax)}% ${product.taxType ? `(${product.taxType.toLowerCase()})` : ''}` : 'Shop default'}</Field>
           <Field label="HSN code">{product.hsnCode}</Field>
+          {product.manufacturer && <Field label="Manufacturer">{product.manufacturer}</Field>}
           <Field label="Sold at">{product.sellingType}</Field>
           <Field label="Online shop">{product.isPublished ? 'Published' : 'Not published'}</Field>
           <Field label="Added by">{product.createdBy}</Field>
