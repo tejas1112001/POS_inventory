@@ -75,7 +75,7 @@ func shopWindow(t *testing.T) *window {
 	w.plain = mk("SHOP-PLAIN", 2, func(b map[string]any) { b["categoryId"] = jsonID(w.category); b["slug"] = "shop-plain-tea" })
 	w.discounted = mk("SHOP-DISC", 0, func(b map[string]any) {
 		b["discountType"], b["discountValue"] = "Percentage", "10"
-		b["variants"].([]map[string]any)[0]["mrp"] = 150 // the printed MRP is public
+		b["variants"].([]map[string]any)[0]["mrp"] = 150 // must not reach the public shop
 	})
 	vp := createProduct(t, "c", tok, map[string]any{"name": "Shop Cheap Sampler", "productType": "variable", "variants": []map[string]any{
 		{"sku": "SHOP-CHEAP-S", "price": "10", "attributes": map[string]any{"size": "S"}, "inventories": []map[string]any{{"storeId": w.id, "qty": 1}}},
@@ -116,7 +116,8 @@ func TestPublicShopShowsOnlyPublishedProducts(t *testing.T) {
 	list := pub(t, "c", base+"/products", nil)
 	require.ElementsMatch(t, []string{"Product SHOP-PLAIN", "Product SHOP-DISC", "Shop Cheap Sampler"}, shopNames(t, list))
 	require.Equal(t, 3.0, num(list.Body["pagination"].(map[string]any)["total"]))
-	for _, banned := range []string{`"qty"`, `"totalQty"`, `"cost"`, `"itemBarcode"`, `"weight"`, `"supplier`, `"created_by"`, "SHOP-HIDDEN", "SHOP-MAIN", "SHOP-INACTIVE"} {
+	for _, banned := range []string{`"qty"`, `"totalQty"`, `"cost"`, `"itemBarcode"`, `"weight"`, `"supplier`, `"created_by"`,
+		`"price"`, `"finalPrice"`, `"mrp"`, `iscount`, `"tax`, "SHOP-HIDDEN", "SHOP-MAIN", "SHOP-INACTIVE"} {
 		require.NotContains(t, list.Raw, banned)
 	}
 	byName := map[string]map[string]any{}
@@ -124,11 +125,6 @@ func TestPublicShopShowsOnlyPublishedProducts(t *testing.T) {
 		byName[x.(map[string]any)["name"].(string)] = x.(map[string]any)
 	}
 	d := byName["Product SHOP-DISC"]
-	require.Equal(t, true, d["hasDiscount"])
-	require.Equal(t, 120.5, num(d["price"]))
-	require.Equal(t, 108.45, num(d["finalPrice"]))
-	require.Equal(t, 150.0, num(d["mrp"]))
-	require.Equal(t, 150.0, num(d["variants"].([]any)[0].(map[string]any)["mrp"]))
 	require.Equal(t, false, d["inStock"])
 	require.Equal(t, "Out of Stock", d["stockStatus"])
 	p := byName["Product SHOP-PLAIN"]
@@ -137,12 +133,14 @@ func TestPublicShopShowsOnlyPublishedProducts(t *testing.T) {
 	require.Equal(t, true, p["isFeatured"])
 	c := byName["Shop Cheap Sampler"]
 	require.Len(t, c["variants"].([]any), 2)
-	require.Equal(t, 10.0, num(c["price"]), "the first variant's price")
 	require.Equal(t, false, c["variants"].([]any)[1].(map[string]any)["inStock"])
 
 	// Sorting in SQL, across the whole result; filters; the page size cap.
-	require.Equal(t, []string{"Shop Cheap Sampler", "Product SHOP-DISC", "Product SHOP-PLAIN"}, shopNames(t, pub(t, "c", base+"/products?sort=price_asc", nil)))
-	require.Equal(t, []string{"Product SHOP-PLAIN", "Product SHOP-DISC", "Shop Cheap Sampler"}, shopNames(t, pub(t, "c", base+"/products?sort=price_desc", nil)))
+	// Sorting by price would tell which product costs more: it is ignored.
+	newest := shopNames(t, list)
+	for _, sort := range []string{"price_asc", "price_desc"} {
+		require.Equal(t, newest, shopNames(t, pub(t, "c", base+"/products?sort="+sort, nil)))
+	}
 	require.Equal(t, []string{"Product SHOP-DISC", "Product SHOP-PLAIN", "Shop Cheap Sampler"}, shopNames(t, pub(t, "c", base+"/products?sort=name_asc", nil)))
 	require.Equal(t, []string{"Shop Cheap Sampler"}, shopNames(t, pub(t, "c", base+"/products?search=sampler", nil)))
 	require.Empty(t, shopNames(t, pub(t, "c", base+"/products?search=%25", nil)), "LIKE wildcards are literal")
@@ -169,6 +167,7 @@ func TestPublicShopShowsOnlyPublishedProducts(t *testing.T) {
 	one := pub(t, "c", base+"/products/"+jsonID(w.plain), nil)
 	require.Equal(t, 200, one.Code, one.Raw)
 	require.Equal(t, "Product SHOP-PLAIN", one.Body["product"].(map[string]any)["name"])
+	require.NotRegexp(t, `(?i)price|"mrp"|discount|"tax`, one.Raw+feat.Raw)
 	require.Equal(t, "Shop Window", one.Body["shop"].(map[string]any)["name"])
 	require.Equal(t, 200, pub(t, "c", base+"/products/shop-plain-tea", nil).Code)
 	for _, id := range []float64{w.hidden, w.inactive, w.mainPub} {

@@ -153,7 +153,7 @@ Legend: 🔓 public · 🔑 any valid token · `mod:act` = permission required b
 | Method | Path | Old behavior | New | Status |
 |---|---|---|---|---|
 | GET | `/api/public/shop/:slug` | Slug **or numeric id** (enumeration). Disabled shop → `{isPublicEnabled:false,message}` | Tenant from host, store by slug in that tenant; rate limited; cacheable | C-18 |
-| GET | `/api/public/shop/:slug/products` | `page,limit(unbounded),search,categoryId,brandId,sort,featured`; price sort per page only | limit ≤ 48; price sort in SQL | C-18 |
+| GET | `/api/public/shop/:slug/products` | `page,limit(unbounded),search,categoryId,brandId,sort,featured`; price sort per page only | limit ≤ 48. **No prices since 2026-12-22:** no price, MRP, discount or tax on products or variants (all product endpoints), and `price_asc`/`price_desc` fall back to `newest` | C-18 |
 | GET | `/api/public/shop/:slug/products/:productId` | Id or slug; **unpublished visible when `NODE_ENV=development`** | Published only | C-18 |
 | GET | `/api/public/shop/:slug/categories` | All categories (not store-filtered) | Categories that have published products in the store | F |
 | GET | `/api/public/shop/:slug/featured` | Up to 8 | Same | U |
@@ -536,7 +536,7 @@ MRP is the printed maximum retail price, tax included. Selling above it is warne
 | M5 | GET | sale responses | as before | Items gain `mrp`, `mrpAmount` and `aboveMrp`, copied at sale time (DB `order_items.mrp`, `mrp_amount`); older lines have null. The warning is in `warnings[]` too |
 | M7 | GET/POST | `/api/products/import/template`, `/api/products/import` | as before | Retail, clothing and footwear templates gain column `mrp` (after `cost`): the variant's MRP (number ≥ 0, else 400 `mrp`). A price with tax above it is imported with a warning `{row, field: "mrp"}` in `warnings[]`. Preview variants gain `mrp`. The pharmacy template's `mrp` is still the batch's MRP; `mrp` alone no longer makes a file a pharmacy file (only `batch_no` / `expiry` do) |
 | M8 | GET/PUT/POST | `/api/settings/labels`, `/api/labels/pdf` | as before | Label field `mrp` ("MRP ₹550.00" on the price line, when the variant has one; a chosen batch's MRP wins). In the A4 3 × 8 and 50 × 25 presets; custom layouts can add it |
-| M9 | GET | `/api/public/shop/...` products | public | Products and variants gain `mrp` (the printed price is public; the product's is its first variant's, like `price`) |
+| M9 | GET | `/api/public/shop/...` products | public | Products and variants gain `mrp` (the printed price is public; the product's is its first variant's, like `price`). **Removed 2026-12-22** with all other public prices |
 | M6 | GET/PUT | `/api/settings` | as before | `showMrpOnReceipt` (default false). On: receipts (PDF and screen) show each line's MRP (unless its batch text already does) and "You saved (against MRP)" = sum of `mrpAmount` − sum of line totals over lines with an MRP, when positive. Stored PDFs keep what they showed when made |
 
 ---
