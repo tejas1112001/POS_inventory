@@ -13,8 +13,6 @@ import { cn } from '@/lib/utils';
 
 const SORTS = [
   { value: 'newest', label: 'Newest first' },
-  { value: 'price_asc', label: 'Price: low to high' },
-  { value: 'price_desc', label: 'Price: high to low' },
   { value: 'name_asc', label: 'Name: A to Z' },
 ];
 const GRID = 'grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 xl:grid-cols-5';
@@ -454,7 +452,7 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
 
   // The storefront is always light. Without a class on <html>, a device in
   // dark mode turns the text tokens light too (shared/tokens.css) and the
-  // names and prices vanish on the white cards.
+  // names vanish on the white cards.
   useLayoutEffect(() => {
     const { classList } = document.documentElement;
     classList.remove('dark');

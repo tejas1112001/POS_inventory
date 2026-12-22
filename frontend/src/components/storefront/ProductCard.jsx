@@ -4,7 +4,7 @@ import ProductImage from './ProductImage';
 import StockBadge from './StockBadge';
 
 // ProductCard is one product in the storefront's grid: picture, category,
-// name and stock. The price is in the product's dialog. The card is a real
+// name and stock. There are no prices on the storefront. The card is a real
 // link, so it works with the keyboard and opens in a new tab. The stock
 // sits at the bottom, so it lines up across a row.
 export default function ProductCard({ product, to, first }) {

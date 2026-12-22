@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { MapPin, Phone, Store, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { formatCurrency } from '@/lib/format';
-import { optionLabel, optionText, percentOff, variantPrice, wasPrice } from '@/lib/storefront';
+import { optionLabel, optionText } from '@/lib/storefront';
 import { choose, dimensionsOf, firstSelection, valueState, variantFor } from '@/lib/variantPicker';
 import { cn } from '@/lib/utils';
 import ProductImage from './ProductImage';
@@ -30,7 +29,8 @@ function OptionButton({ selected, unavailable, onClick, children }) {
   );
 }
 
-// Details is the dialog's content; it is remounted for each product.
+// Details is the dialog's content; it is remounted for each product. The
+// storefront shows no prices (owner's choice): customers ask the shop.
 function Details({ product }) {
   const variants = product.variants || [];
   // The option helpers are shared with the checkout, which names the
@@ -41,11 +41,6 @@ function Details({ product }) {
   const [variantId, setVariantId] = useState(() => (variants.find(inStock) || variants[0])?.id);
 
   const variant = (dims ? variantFor(pick, dims, selection) : variants.find((v) => v.id === variantId)) || variants[0];
-  const price = variantPrice(product, variant);
-  const was = wasPrice(product, variant);
-  const off = percentOff(was, price);
-  const mrp = variant ? variant.mrp : product.mrp;
-  const tax = Number(product.tax) || 0;
   const facts = [
     ['Category', product.category],
     ['Brand', product.brand],
@@ -63,21 +58,6 @@ function Details({ product }) {
         <div className="md:pr-10">
           <StockBadge inStock={variant ? inStock(variant) : product.inStock} />
           <DialogTitle className="mt-3 text-xl leading-snug break-words sm:text-2xl sm:leading-snug">{product.name}</DialogTitle>
-        </div>
-
-        <div aria-live="polite" className="tabular-nums">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="text-3xl leading-none font-extrabold text-navy">{formatCurrency(price)}</span>
-            {was && (
-              <span className="text-sm text-muted-foreground">
-                <span className="sr-only">Was </span>
-                <span className="line-through">{formatCurrency(was)}</span>
-              </span>
-            )}
-            {off > 0 && <span className="rounded-md bg-success-bg px-2 py-1 text-xs leading-none font-bold text-success-fg">{off}% off</span>}
-          </div>
-          {product.taxType === 'Exclusive' && tax > 0 && <p className="mt-2 text-xs text-muted-foreground">+ {tax}% tax</p>}
-          {mrp != null && <p className="mt-2 text-xs text-muted-foreground">MRP {formatCurrency(mrp)} (incl. of all taxes)</p>}
         </div>
 
         {dims?.map((d) => (
