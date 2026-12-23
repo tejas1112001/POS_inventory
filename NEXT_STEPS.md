@@ -32,7 +32,7 @@ Last updated: 2026-12-05. `main` is at `a8a4c75`, and CI on `main` is green agai
 
 ## 3. Live server
 
-- [ ] **Storage:** pictures and files are on the server's own S3 store (versitygw, interim). Cloudflare R2 comes later, when the owner has the account.
+- [ ] **Storage:** live files moved to Cloudflare R2 (private bucket `mintobill-files`) on 2026-12-23. Left: one normal picture upload on a live shop, then, with the owner's OK, turn off the old store on the server (`bilmitra-s3`) and remove its files.
 - [ ] **Server naming:** mintobill.com runs on the old BilMitra layout (`/var/www/bilmitra`, `bilmitra.service`, `bilmitra-ctl`). `migrate-to-mintobill.sh` has not been run, so `backend/deploy/vps/deploy.sh` is used through a copy with the bilmitra paths. Running the migration would let the repo script work as it is.
 - [ ] **Landing site inputs from the owner:**
   - callback hours

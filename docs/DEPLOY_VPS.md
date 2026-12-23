@@ -2,7 +2,7 @@
 
 Status 2026-11-23: **renamed to MintoBill (mintobill.com) in the repo; the server still runs under the old name (BilMitra, bilmitra.com) until the one-time move in §8 is done.** Everything below describes the server after that move.
 
-Status 2026-11-22: **live.** posd runs in production mode with Gmail SMTP and local S3 storage (Versity S3 Gateway on the VPS, owner-approved interim until Cloudflare R2). Super Admin created; shops test-retail, test-clothing, test-pharmacy provisioned.
+Status 2026-11-22: **live.** posd runs in production mode with Gmail SMTP and Cloudflare R2 storage (since 2026-12-23). Super Admin created; shops test-retail, test-clothing, test-pharmacy provisioned.
 
 The VPS (66.116.232.174, Ubuntu 22.04, 2 vCPU, 3.8 GB) is shared with other clients' sites. Everything MintoBill uses is separate from them, and nothing of theirs was changed.
 
@@ -77,7 +77,7 @@ systemctl status mintobill;  journalctl -u mintobill -f
 
 ## 5. Go-live: what is still needed
 
-1. **File storage: move to Cloudflare R2 before real shops.** Today the files sit on the same VPS (no off-site copy). To move: create the R2 bucket, copy `/var/www/mintobill/data/s3/mintobill/` into it (rclone), set `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_REGION=auto` in `shared/.env`, restart mintobill, then `systemctl disable --now mintobill-s3`.
+1. **File storage: on Cloudflare R2 since 2026-12-23** (private bucket `mintobill-files`, `S3_REGION=auto`; live site only, never local testing). Layout: `tenants/<shop id>/images/`, `tenants/<shop id>/receipts/<year>/<month>/`, `exports/<shop id>/`. Don't rename or move files by hand: the database stores each path. The old store on the VPS still runs with its files, and the old settings are in `/root/r2-move/env.before-r2`; turn it off only with the owner's OK. To go back, first copy files added to R2 since the move into the old store.
 2. **SMTP: done** (Gmail `smtp.gmail.com:587`, app password; sender = the Gmail address, ~500 mails/day). Later a provider on mintobill.com with SPF/DKIM: `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM_ADDRESS` in `shared/.env`. Set up SPF/DKIM for mintobill.com at the provider. Without mail, new shop owners never get their invite. The login can also be changed in the console under **Email settings** (super admin): it is tested with a real email, saved encrypted, used at once without a restart, and takes the place of `SMTP_*` until "Use the server file again". The console shows a warning when these emails stop going out.
 3. DNS `@`, `www`, `admin` and `*` for mintobill.com, then the move in §8 (it issues the certificate: mintobill.com, www, admin and every shop).
 4. Started: `mintobill` and `mintobill-s3` enabled.
