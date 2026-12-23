@@ -17,6 +17,8 @@ const SIZES = {
   sm: ['size-9 rounded-xl', 'size-[18px]'],
   md: ['size-11 rounded-xl', 'size-5'],
   lg: ['size-12 rounded-2xl sm:size-14', 'size-6 sm:size-7'],
+  // lg, but small on phones (two cards in a row).
+  compact: ['size-9 rounded-xl sm:size-14 sm:rounded-2xl', 'size-[18px] sm:size-7'],
 };
 
 // IconTile: a decorative icon in a rounded, tinted square.

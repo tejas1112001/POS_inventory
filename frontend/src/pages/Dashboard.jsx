@@ -85,6 +85,9 @@ function greetName(name) {
 const GRID_COLS = { 1: 'sm:grid-cols-1', 2: 'sm:grid-cols-2', 3: 'sm:grid-cols-3', 4: 'sm:grid-cols-2 xl:grid-cols-4' };
 const gridCols = (n) => GRID_COLS[n] || (n % 3 === 0 ? 'sm:grid-cols-2 xl:grid-cols-3' : 'sm:grid-cols-2 xl:grid-cols-4');
 
+// PHONE_LAST_WIDE: with an odd number of cards, the last one fills its row on phones.
+const PHONE_LAST_WIDE = 'max-sm:[&>*:last-child:nth-child(odd)]:col-span-2';
+
 // change: "+12%" vs the previous period; null when there is nothing to compare.
 function change(now, before) {
   const a = Number(now) || 0;
@@ -97,7 +100,7 @@ function change(now, before) {
 function Skeleton() {
   return (
     <div className="space-y-4" aria-busy="true" aria-label="Loading the dashboard">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className="h-[104px] animate-pulse rounded-2xl bg-muted" />
         ))}
@@ -372,18 +375,18 @@ export default function Dashboard() {
 
             <OnboardingCard />
 
-            <section aria-label={`${rangeLabel} figures`} className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <StatCard icon={Wallet} label="Net sales" value={formatCurrency(cur.net)} delta={prev && change(cur.net, prev.net)} hint={prev ? 'vs previous period' : 'after returns'} />
-              <StatCard icon={ShoppingCart} label="Orders" value={formatNumber(cur.orders, 0)} delta={prev && change(cur.orders, prev.orders)} />
-              <StatCard icon={ReceiptText} label="Average bill" value={formatCurrency(avg(cur))} delta={prev && change(avg(cur), avg(prev))} />
-              <StatCard icon={Package} tone="amber" label="Items sold" value={fmtQty(cur.itemsSold)} delta={prev && change(cur.itemsSold, prev.itemsSold)} />
+            <section aria-label={`${rangeLabel} figures`} className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+              <StatCard compact phoneHint={!prev} icon={Wallet} label="Net sales" value={formatCurrency(cur.net)} delta={prev && change(cur.net, prev.net)} hint={prev ? 'vs previous period' : 'after returns'} />
+              <StatCard compact icon={ShoppingCart} label="Orders" value={formatNumber(cur.orders, 0)} delta={prev && change(cur.orders, prev.orders)} />
+              <StatCard compact icon={ReceiptText} label="Average bill" value={formatCurrency(avg(cur))} delta={prev && change(avg(cur), avg(prev))} />
+              <StatCard compact icon={Package} tone="amber" label="Items sold" value={fmtQty(cur.itemsSold)} delta={prev && change(cur.itemsSold, prev.itemsSold)} />
             </section>
 
-            <section aria-label="Money" className={cn('grid grid-cols-1 gap-3', gridCols(ownOnly ? 3 : 4))}>
-              <MetricCard icon={Banknote} label="Collected" value={formatCurrency(cur.collected ?? cur.paid)} hint="Payments received, incl. dues" />
-              {!ownOnly && <MetricCard icon={HandCoins} label="Due from customers" value={formatCurrency(cur.due)} hint={hasPermission('reports', 'view') ? 'See customer dues →' : undefined} to={hasPermission('reports', 'view') ? '/customer-due-report' : undefined} />}
-              <MetricCard icon={Undo2} label="Refunds" value={formatCurrency(cur.returns)} />
-              <MetricCard icon={Percent} label="Discounts given" value={formatCurrency(cur.discounts)} />
+            <section aria-label="Money" className={cn('grid grid-cols-2 gap-3', PHONE_LAST_WIDE, gridCols(ownOnly ? 3 : 4))}>
+              <MetricCard compact icon={Banknote} label="Collected" value={formatCurrency(cur.collected ?? cur.paid)} hint="Payments received, incl. dues" />
+              {!ownOnly && <MetricCard compact icon={HandCoins} label="Due from customers" value={formatCurrency(cur.due)} hint={hasPermission('reports', 'view') ? 'See customer dues →' : undefined} to={hasPermission('reports', 'view') ? '/customer-due-report' : undefined} />}
+              <MetricCard compact icon={Undo2} label="Refunds" value={formatCurrency(cur.returns)} />
+              <MetricCard compact icon={Percent} label="Discounts given" value={formatCurrency(cur.discounts)} />
             </section>
 
             {actions.length > 0 && (
