@@ -77,10 +77,10 @@ systemctl status mintobill;  journalctl -u mintobill -f
 
 ## 5. Go-live: what is still needed
 
-1. **File storage: on Cloudflare R2 since 2026-12-23** (private bucket `mintobill-files`, `S3_REGION=auto`; live site only, never local testing). Layout: `tenants/<shop id>/images/`, `tenants/<shop id>/receipts/<year>/<month>/`, `exports/<shop id>/`. Don't rename or move files by hand: the database stores each path. The old store on the VPS still runs with its files, and the old settings are in `/root/r2-move/env.before-r2`; turn it off only with the owner's OK. To go back, first copy files added to R2 since the move into the old store.
+1. **File storage: on Cloudflare R2 since 2026-12-23** (private bucket `mintobill-files`, `S3_REGION=auto`; live site only, never local testing). Layout: `tenants/<shop id>/images/`, `tenants/<shop id>/receipts/<year>/<month>/`, `exports/<shop id>/`. Don't rename or move files by hand: the database stores each path. The old store on the VPS was turned off and its files deleted on 2026-12-23, so R2 holds the only copy; its unit file is kept in `/root/r2-move/`.
 2. **SMTP: done** (Gmail `smtp.gmail.com:587`, app password; sender = the Gmail address, ~500 mails/day). Later a provider on mintobill.com with SPF/DKIM: `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM_ADDRESS` in `shared/.env`. Set up SPF/DKIM for mintobill.com at the provider. Without mail, new shop owners never get their invite. The login can also be changed in the console under **Email settings** (super admin): it is tested with a real email, saved encrypted, used at once without a restart, and takes the place of `SMTP_*` until "Use the server file again". The console shows a warning when these emails stop going out.
 3. DNS `@`, `www`, `admin` and `*` for mintobill.com, then the move in §8 (it issues the certificate: mintobill.com, www, admin and every shop).
-4. Started: `mintobill` and `mintobill-s3` enabled.
+4. Started: `mintobill` enabled.
 5. Super Admin created (`bootstrap-superadmin`); first sign-in at https://admin.mintobill.com sets a new password, TOTP, recovery codes.
 6. Optional: `EXPORT_AGE_RECIPIENT` + `EXPORT_MANIFEST_KEY` for nightly encrypted per-shop exports (OPERATIONS §6.2); keep the age identity off the server.
 7. Copy `/var/www/mintobill/backups` off the server regularly (same machine = no disaster recovery).
