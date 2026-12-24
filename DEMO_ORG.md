@@ -4,7 +4,7 @@
 
 ## Status (2026-12-24)
 
-- [x] Seed built and tested on the local stack: https://minto-mart.localhost:8443. A second run adds nothing. The seed sends no emails; creating the shop sends the welcome email.
+- [x] Seed built and tested on the local stack (now https://veluno.localhost:8443). A second run adds nothing. The seed sends no emails; creating the shop sends the welcome email.
 - [x] Image list and prompts: `DEMO_IMAGES.md` (53 images). **Not used on the live shop:** it was seeded without pictures.
 - [x] **Live shop created and seeded on 2026-12-24:** https://veluno.mintobill.com
 - [x] **Renamed from Minto Mart to Veluno on 2026-12-24** (see "Rename to Veluno" below). The old address https://minto-mart.mintobill.com redirects to the new one until 2027-12-24.
@@ -90,6 +90,6 @@ See the "What the demo shop contains" table in `DEMO_IMAGES.md`. In short:
 ## Local copy (for testing)
 
 - **Start:** `cd backend && POSTGRES_HOST_PORT=55433 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d`. Port 55433 is used because another project's container already uses 55432.
-- **Shop:** https://minto-mart.localhost:8443, owner `store@mintobill.com`, still with the Minto Mart names. Before running the new seed there, rename its Indiranagar store to `Veluno Indiranagar` and the brand to `Veluno Essentials`; otherwise the seed adds a third store and a second brand. Set your own passwords; don't write them here.
+- **Shop:** https://veluno.localhost:8443, owner `store@mintobill.com`. Renamed from Minto Mart on 2026-12-24 like the live shop (local Super Admin `admin@posdev.test` in its audit log). The old https://minto-mart.localhost:8443 redirects, but locally the redirect drops the `:8443` port, so type the new address. Set your own passwords; don't write them here.
 - **Old local shop:** a computer that ran the first version still has `veluno.localhost` with the old name and login.
 - **Mail:** Mailpit at http://127.0.0.1:8026, **unless** an SMTP login is saved on the Super Admin email settings page. Then the local stack sends **real** email.
