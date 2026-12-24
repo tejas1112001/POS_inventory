@@ -48,7 +48,7 @@ SEED_PASSWORD='<owner password>' SEED_STAFF_PASSWORD='<12+ chars>' \
 
 - [x] Dashboard shows sales (about ₹3.5 lakh, 79 orders), low stock (2), customers with dues (4) and batch alerts
 - [x] Both stores: Minto Mart Koramangala and Minto Mart Indiranagar
-- [x] Online shop is on for both stores with all 34 products and 8 featured products each. On the live shop, Indiranagar's 8 were picked by hand from the 10 products it has in stock (tote bag, copper bottle, candle, hand wash, filter coffee, Assam tea, dark chocolate, almonds); the seed now does the same itself (`branchFeatured` in `backend/tools/seed/demo.go`). The live Koramangala shop also has the groundnut oil marked as featured, a 9th product that the seed no longer features; the online shop shows only the newest 8, so it never appears there.
+- [x] Online shop is on for both stores with all 34 products and 8 featured products each. On the live shop, Indiranagar's 8 were picked by hand from the 10 products it has in stock (tote bag, copper bottle, candle, hand wash, filter coffee, Assam tea, dark chocolate, almonds); the seed now does the same itself (`branchFeatured` in `backend/tools/seed/demo.go`). The seed used to mark a 9th product (groundnut oil) in Koramangala; it was unmarked on the live shop too on 2026-12-24.
 - [x] The cashier can sign in, sees only their own sales and can't open purchases
 - [x] Expiry: expired, near-expiry, on-hold and recalled batches
 - [x] Only one email was sent: the welcome email
