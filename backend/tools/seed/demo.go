@@ -395,15 +395,23 @@ func (s *seeder) morePurchases() {
 	fmt.Fprintln(os.Stdout, "purchases: SEED-MI-P05 (part received), SEED-MI-P06 (on order)")
 }
 
+// branchStockNames are the only products the second store has in stock.
+var branchStockNames = []string{"Premium Almonds 250g", "Rolled Oats 1kg", "70% Dark Chocolate 100g", "Assam Gold Tea 250g",
+	"Arabica Filter Coffee 500g", "Herbal Hand Wash 250ml", "Ceramic Coffee Mug 350ml", "Lavender Soy Candle",
+	"Canvas Tote Bag", "Copper Water Bottle 1L"}
+
+// branchFeatured are the second store's featured products. All come from
+// branchStockNames, so none shows "Out of Stock" in its online shop.
+var branchFeatured = []string{"Copper Water Bottle 1L", "Lavender Soy Candle", "Arabica Filter Coffee 500g", "70% Dark Chocolate 100g",
+	"Canvas Tote Bag", "Herbal Hand Wash 250ml", "Assam Gold Tea 250g", "Premium Almonds 250g"}
+
 // branchStock stocks the second store, gives one item a store price
 // there, and makes a few sales in it.
 func (s *seeder) branchStock() {
 	if s.branch == 0 {
 		return
 	}
-	names := []string{"Premium Almonds 250g", "Rolled Oats 1kg", "70% Dark Chocolate 100g", "Assam Gold Tea 250g",
-		"Arabica Filter Coffee 500g", "Herbal Hand Wash 250ml", "Ceramic Coffee Mug 350ml", "Lavender Soy Candle",
-		"Canvas Tote Bag", "Copper Water Bottle 1L"}
+	names := branchStockNames
 	have := false
 	for _, it := range s.c.all("/api/purchases") {
 		if str(it.(map[string]any)["reference"]) == "SEED-MI-B01" {
@@ -804,14 +812,22 @@ func (s *seeder) onlineShop() {
 			return
 		}
 		s.c.do("POST", fmt.Sprintf("/api/stores/%v/showcase/batch-publish", sh.id), map[string]any{"publishAll": true}, nil)
-		if sh.id == s.store {
+		feature := func(pid float64) {
+			s.c.do("POST", fmt.Sprintf("/api/stores/%v/showcase/toggle-product", sh.id),
+				map[string]any{"productId": pid, "field": "isFeatured", "value": true}, nil)
+		}
+		switch sh.id {
+		case s.store:
 			seen := map[float64]bool{}
 			for _, v := range s.vars {
 				if v.p.featured && !seen[v.pid] {
 					seen[v.pid] = true
-					s.c.do("POST", fmt.Sprintf("/api/stores/%v/showcase/toggle-product", sh.id),
-						map[string]any{"productId": v.pid, "field": "isFeatured", "value": true}, nil)
+					feature(v.pid)
 				}
+			}
+		case s.branch:
+			for _, n := range branchFeatured {
+				feature(s.varByName(n).pid)
 			}
 		}
 	}

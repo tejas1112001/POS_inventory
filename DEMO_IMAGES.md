@@ -178,7 +178,7 @@ Every prompt below uses the **product style**. Products with sizes and colours h
 | Stock | Low-stock items, a manual adjustment, a finished stock count with a difference, an open stock count, and a parked (held) cart |
 | Batches | Batches near expiry, one expired batch, units on hold (quarantine), a recalled batch, a damaged write-off |
 | Staff | A "Store Manager" role, `manager@mintobill.com` (Store Manager) and `cashier@mintobill.com` (Biller) |
-| Online shop | On for both stores. Every product published, 8 featured |
+| Online shop | On for both stores. Every product published, 8 featured in each store (Indiranagar's from its own stock) |
 | Email | One campaign **draft**, "New Year at Minto Mart". It is never sent |
 
 **Emails:** The seed sends no email.

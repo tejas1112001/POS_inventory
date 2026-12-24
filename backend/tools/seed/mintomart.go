@@ -70,7 +70,7 @@ func mintoMartData() shopData {
 			// Gourmet pantry: loose by the kg, packaged with MRP, honey with batches.
 			loose("Organic Basmati Rice (loose)", "1006", 0, 140),
 			loose("Mixed Dry Fruits (loose)", "0813", 5, 1200),
-			feat(p("Cold-Pressed Groundnut Oil 1L", pantry, "Terra Organics", btl, "1508", 5, 289, 320)),
+			p("Cold-Pressed Groundnut Oil 1L", pantry, "Terra Organics", btl, "1508", 5, 289, 320),
 			p("Organic Jaggery Powder 500g", pantry, "Terra Organics", pack, "1701", 5, 120, 135),
 			p("Premium Almonds 250g", pantry, "Minto Essentials", pack, "0802", 5, 299, 340),
 			p("Rolled Oats 1kg", pantry, "Terra Organics", pack, "1104", 5, 199, 225),
