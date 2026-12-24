@@ -286,7 +286,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger, opts ...Opti
 		HSTS:           cfg.HSTSEnabled,
 		RequestTimeout: cfg.RequestTimeout,
 		CORSDevOrigins: cfg.CORSDevOrigins,
-		TenantResolver: tenancy.Resolve(a.registry, network, cfg.BaseDomain,
+		TenantResolver: tenancy.Resolve(a.registry, network, cfg.BaseDomain, cfg.PublicPort,
 			tenancy.NewLookupLimiter(tenancy.UncachedLookupsPerMinute, network, func() { a.metrics.RateLimited.WithLabelValues("tenant_lookup").Inc() })),
 		Platform: func(r chi.Router) { platformHTTP.Mount(r) },
 		TenantRoot: func(r chi.Router) {

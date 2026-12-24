@@ -584,7 +584,7 @@ func TestResolveMiddlewareGeneric404(t *testing.T) {
 	h := httpx.NewRouter(httpx.RouterDeps{
 		Logger: slog.New(slog.DiscardHandler), Network: httpx.Network{BaseDomain: "pos.test"},
 		Health: httpx.NewHealth(time.Second), RequestTimeout: time.Second,
-		TenantResolver: tenancy.Resolve(reg, httpx.Network{BaseDomain: "pos.test"}, "pos.test", nil),
+		TenantResolver: tenancy.Resolve(reg, httpx.Network{BaseDomain: "pos.test"}, "pos.test", "", nil),
 		Tenant: func(r chi.Router) {
 			r.Get("/whoami", func(w http.ResponseWriter, r *http.Request) {
 				tn, _ := tenancy.TenantFrom(r.Context())
@@ -625,7 +625,7 @@ func TestUncachedLookupsAreLimitedPerClient(t *testing.T) {
 	h := httpx.NewRouter(httpx.RouterDeps{
 		Logger: slog.New(slog.DiscardHandler), Network: httpx.Network{BaseDomain: "pos.test"},
 		Health: httpx.NewHealth(time.Second), RequestTimeout: time.Second,
-		TenantResolver: tenancy.Resolve(reg, httpx.Network{BaseDomain: "pos.test"}, "pos.test", lim),
+		TenantResolver: tenancy.Resolve(reg, httpx.Network{BaseDomain: "pos.test"}, "pos.test", "", lim),
 		Tenant: func(r chi.Router) {
 			r.Get("/whoami", func(w http.ResponseWriter, r *http.Request) { httpx.WriteJSON(w, 200, map[string]string{}) })
 		},

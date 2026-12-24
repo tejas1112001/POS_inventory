@@ -90,6 +90,6 @@ See the "What the demo shop contains" table in `DEMO_IMAGES.md`. In short:
 ## Local copy (for testing)
 
 - **Start:** `cd backend && POSTGRES_HOST_PORT=55433 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d`. Port 55433 is used because another project's container already uses 55432.
-- **Shop:** https://veluno.localhost:8443, owner `store@mintobill.com`. Renamed from Minto Mart on 2026-12-24 like the live shop (local Super Admin `admin@posdev.test` in its audit log). The old https://minto-mart.localhost:8443 redirects, but locally the redirect drops the `:8443` port, so type the new address. Set your own passwords; don't write them here.
+- **Shop:** https://veluno.localhost:8443, owner `store@mintobill.com`. Renamed from Minto Mart on 2026-12-24 like the live shop (local Super Admin `admin@posdev.test` in its audit log). The old https://minto-mart.localhost:8443 redirects to it (keeping the `:8443` port since the redirect fix of 2026-12-24). Set your own passwords; don't write them here.
 - **Old local shop:** a computer that ran the first version still has `veluno.localhost` with the old name and login.
 - **Mail:** Mailpit at http://127.0.0.1:8026, **unless** an SMTP login is saved on the Super Admin email settings page. Then the local stack sends **real** email.

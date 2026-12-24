@@ -190,7 +190,7 @@ func newEnvWith(t *testing.T, mod func(*platform.Config)) *env {
 		Logger: slog.New(slog.DiscardHandler), Network: n, Health: httpx.NewHealth(time.Second), RequestTimeout: 10 * time.Second,
 		Platform:       func(r chi.Router) { ph.Mount(r) },
 		Tenant:         func(r chi.Router) {},
-		TenantResolver: tenancy.Resolve(e.registry, n, "pos.test", nil),
+		TenantResolver: tenancy.Resolve(e.registry, n, "pos.test", "", nil),
 	})
 	if shared == nil {
 		shared = e
@@ -496,6 +496,18 @@ func TestStepUpAndTenantAdmin(t *testing.T) {
 	e.h.ServeHTTP(rec, old)
 	require.Equal(t, http.StatusPermanentRedirect, rec.Code)
 	require.Equal(t, "http://renamed-shop.pos.test/pos?x=1", rec.Header().Get("Location"))
+	// Behind the dev proxy (PUBLIC_PORT) the redirect keeps the port.
+	devNet := httpx.Network{BaseDomain: "pos.test"}
+	dev := httpx.NewRouter(httpx.RouterDeps{
+		Logger: slog.New(slog.DiscardHandler), Network: devNet, Health: httpx.NewHealth(time.Second), RequestTimeout: 10 * time.Second,
+		Platform:       func(r chi.Router) {},
+		Tenant:         func(r chi.Router) {},
+		TenantResolver: tenancy.Resolve(e.registry, devNet, "pos.test", "8443", nil),
+	})
+	rec = httptest.NewRecorder()
+	dev.ServeHTTP(rec, httptest.NewRequest("GET", "http://console-shop.pos.test:8443/pos?x=1", nil))
+	require.Equal(t, http.StatusPermanentRedirect, rec.Code)
+	require.Equal(t, "http://renamed-shop.pos.test:8443/pos?x=1", rec.Header().Get("Location"))
 	oldAPI := httptest.NewRequest("GET", "http://console-shop.pos.test/api/products", nil)
 	rec = httptest.NewRecorder()
 	e.h.ServeHTTP(rec, oldAPI)
