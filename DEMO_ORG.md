@@ -2,70 +2,56 @@
 
 > **This repo is public, so never write passwords in this file.** Keep them in a password manager.
 
-## Status (2026-12-20)
+## Status (2026-12-24)
 
 - [x] Seed built and tested on the local stack: https://minto-mart.localhost:8443. A second run adds nothing. The seed sends no emails; creating the shop sends the welcome email.
-- [x] Image list and prompts: `DEMO_IMAGES.md` (53 images)
-- [ ] **Live shop on mintobill.com: not done yet.** It needs the steps below.
+- [x] Image list and prompts: `DEMO_IMAGES.md` (53 images). **Not used on the live shop:** it was seeded without pictures.
+- [x] **Live shop created and seeded on 2026-12-24:** https://minto-mart.mintobill.com
 
 ## Logins
 
 | | Value |
 |---|---|
-| Live shop address | https://minto-mart.mintobill.com |
-| Owner email | `store@mintobill.com` |
-| Owner password | Not stored here. Choose a new one |
+| Live shop address | https://minto-mart.mintobill.com (the main address shows the online shop; staff sign in at `/login`) |
+| Owner email | `support.mintobill@gmail.com` |
+| Owner password | Not stored here (the owner set it from the welcome email) |
+| Staff | `manager@mintobill.com` (Store Manager) and `cashier@mintobill.com` (Biller), one shared password, not stored here |
 
 - Passwords need **12 or more** characters. Don't reuse the old demo passwords: they are still in this repo's public git history.
-- **Staff:** `manager@mintobill.com` (Store Manager) and `cashier@mintobill.com` (Biller). Their password is whatever `SEED_STAFF_PASSWORD` is set to when the seed runs (12+ characters). Don't write it here.
+- The staff password is whatever `SEED_STAFF_PASSWORD` was set to when the seed ran. Don't write it here.
+- The owner email can't be changed after a shop is made. `store@mintobill.com` was not used because nobody could confirm that inbox.
 
-## To do
+## Plan
 
-### 1. Give access to the live server (pick one)
+- **Free Trial** (`trial`), 14 days, ends about **2027-01-07**. After that the shop becomes read-only unless it is moved to a paid plan.
+- The live site has no `custom` plan. Growth and Shop Pro start read-only until paid, and the seed can't run on a read-only shop.
 
-- **A. SSH key:** put the deploy key (`MINTOBILL_SSH_KEY`, the one that logs in as `root@66.116.232.174`) on this computer and give Claude its path. For example `C:\Users\DevanshuPatil\.ssh\mintobill_ed25519`. Claude then does these on the server:
-  - checks which plans exist
-  - creates the shop with `posctl`
-- **B. Super Admin console:** sign in yourself (it needs your authenticator code) and create a shop:
-  - slug `minto-mart`
-  - name `Minto Mart`
-  - owner `store@mintobill.com`
-  - plan **Free Trial** (`trial`) or **Custom** (`custom`): both start with a 14-day trial and allow 2+ stores, the online shop and the staff logins. **Not Growth or Shop Pro:** those start read-only until paid, and the seed can't run on a read-only shop.
-  - after the trial the shop becomes read-only unless it is moved to an active plan
+## How the live shop was made (2026-12-24)
 
-### 2. Set the owner password
-
-- Creating the shop sends a welcome email to `store@mintobill.com`, with a set-password link that works for 7 days. Open it and set the new password.
-- **Check first:** does the `store@mintobill.com` inbox exist, and can we read it? If not, use another address we control as the owner email instead.
-
-### 3. Pictures (optional, decide before the live run)
-
-- Generate the 53 images from `DEMO_IMAGES.md` into `D:\POS_inventory\demo-images\`.
-- Product, category and brand pictures attach **only when the seed first creates them**.
-- The shop logo, store logos and banners can be added by running the seed again later.
-- No pictures? Run the seed without `-images`.
-
-### 4. Run the seed (about 5 minutes)
-
-Go isn't installed on this computer, so run it through Docker:
+1. Database backup, then on the server: `bilmitra-ctl tenant provision --slug minto-mart --name "Minto Mart" --owner-email support.mintobill@gmail.com --owner-name "Minto Mart" --plan trial`
+2. The owner set the password from the welcome email.
+3. The seed, run from main (`8de187b`), without pictures:
 
 ```sh
-cd D:/POS_inventory/backend
-MSYS_NO_PATHCONV=1 docker run --rm -v "D:/POS_inventory/backend:/src" -v "D:/POS_inventory/demo-images:/images" \
-  -v posd-gocache:/root/go -w /src -e SEED_PASSWORD='<owner password>' -e SEED_STAFF_PASSWORD='<12+ chars>' \
-  golang:1.27 go run ./tools/seed -kind minto-mart -url https://minto-mart.mintobill.com -email store@mintobill.com -images /images
+cd backend
+SEED_PASSWORD='<owner password>' SEED_STAFF_PASSWORD='<12+ chars>' \
+  go run ./tools/seed -kind minto-mart -url https://minto-mart.mintobill.com -email support.mintobill@gmail.com
 ```
 
-- It is safe to run again: it only adds what is missing.
-- `go run ./tools/seed -list-images` prints the picture paths it looks for.
+4. Settings → Shop: "What minto-mart.mintobill.com/ shows" set to the online shop.
 
-### 5. Check the live shop
+- The seed is safe to run again: it only adds what is missing.
+- Pictures for products, categories and brands attach **only when the seed first creates them**, so on this shop they now have to be added by hand. The shop logo, store logos and banners can still be added by running the seed again with `-images` (`go run ./tools/seed -list-images` prints the paths it looks for).
+- Without Go, run the seed through Docker: `docker run --rm -v "<repo>/backend:/src" -w /src -e SEED_PASSWORD=... -e SEED_STAFF_PASSWORD=... golang:1.27 go run ./tools/seed ...` (on Git Bash, put `MSYS_NO_PATHCONV=1` in front).
 
-- [ ] Dashboard shows sales, top products and low stock
-- [ ] Both stores: Minto Mart Koramangala and Minto Mart Indiranagar
-- [ ] Online shop opens and shows the featured products
-- [ ] The cashier can sign in and sees only the till pages
-- [ ] Expiry report: near-expiry, expired, on-hold and recalled batches
+## Checks on the live shop (2026-12-24)
+
+- [x] Dashboard shows sales (about ₹3.5 lakh, 79 orders), low stock (2), customers with dues (4) and batch alerts
+- [x] Both stores: Minto Mart Koramangala and Minto Mart Indiranagar
+- [x] Online shop is on for both stores with all 34 products. Featured products (8) are set only on Koramangala, the store at the main address.
+- [x] The cashier can sign in, sees only their own sales and can't open purchases
+- [x] Expiry: expired, near-expiry, on-hold and recalled batches
+- [x] Only one email was sent: the welcome email
 
 ## What the seed creates
 
