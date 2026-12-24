@@ -1,6 +1,6 @@
 package main
 
-// Minto Mart: the demo shop. One lifestyle store that uses every part of the
+// Veluno: the demo shop. One lifestyle store that uses every part of the
 // app at once: loose goods sold by weight, packaged goods with MRP, food
 // and wellness products with batches and expiry, clothes and shoes with
 // sizes and colours, home goods, two stores, staff, credit, store credit,
@@ -9,7 +9,7 @@ package main
 // Every name, brand, phone number and GSTIN here is made up. The GSTINs
 // use dummy PANs (AAAAA0000A ...) with a valid check digit.
 
-func mintoMartData() shopData {
+func velunoData() shopData {
 	pantry, bev, well, men, women, kids, foot, home, acc := "Gourmet Pantry", "Tea & Coffee", "Wellness & Care",
 		"Men's Fashion", "Women's Fashion", "Kids' Fashion", "Footwear", "Home & Kitchen", "Accessories"
 	kg, pcs, pair, btl, pack := "Kilogram", "Piece", "Pair", "Bottle", "Pack"
@@ -23,7 +23,7 @@ func mintoMartData() shopData {
 		return x
 	}
 	loose := func(name, hsn string, tax, price float64) product {
-		return product{name: name, cat: pantry, brand: "Minto Essentials", unit: kg, hsn: hsn, tax: tax, price: price, loose: true}
+		return product{name: name, cat: pantry, brand: "Veluno Essentials", unit: kg, hsn: hsn, tax: tax, price: price, loose: true}
 	}
 	fa := func(dept, season, fabric string) map[string]string {
 		return map[string]string{"department": dept, "season": season, "fabric": fabric}
@@ -35,7 +35,7 @@ func mintoMartData() shopData {
 	buy := func(x product, q float64) product { x.buy = q; return x }
 	return shopData{
 		categories: []string{pantry, bev, well, men, women, kids, foot, home, acc},
-		brands:     []string{"Minto Essentials", "Terra Organics", "PureLeaf Wellness", "Loomcraft", "StrideOn", "Hearth & Co"},
+		brands:     []string{"Veluno Essentials", "Terra Organics", "PureLeaf Wellness", "Loomcraft", "StrideOn", "Hearth & Co"},
 		units:      [][2]string{{kg, "kg"}, {pcs, "pc"}, {pair, "pr"}, {btl, "btl"}, {pack, "pk"}},
 		suppliers: []party{
 			{name: "Terra Organics Distributors", phone: "9845011201", address: "14 APMC Yard, Yeshwanthpur", city: "Bengaluru", gstin: gstin("29AAAAB0001A1Z"), stateCode: "29"},
@@ -72,14 +72,14 @@ func mintoMartData() shopData {
 			loose("Mixed Dry Fruits (loose)", "0813", 5, 1200),
 			p("Cold-Pressed Groundnut Oil 1L", pantry, "Terra Organics", btl, "1508", 5, 289, 320),
 			p("Organic Jaggery Powder 500g", pantry, "Terra Organics", pack, "1701", 5, 120, 135),
-			p("Premium Almonds 250g", pantry, "Minto Essentials", pack, "0802", 5, 299, 340),
+			p("Premium Almonds 250g", pantry, "Veluno Essentials", pack, "0802", 5, 299, 340),
 			p("Rolled Oats 1kg", pantry, "Terra Organics", pack, "1104", 5, 199, 225),
-			feat(p("70% Dark Chocolate 100g", pantry, "Minto Essentials", pcs, "1806", 18, 175, 199)),
+			feat(p("70% Dark Chocolate 100g", pantry, "Veluno Essentials", pcs, "1806", 18, 175, 199)),
 			t("Wild Forest Honey 500g", pantry, "Terra Organics", btl, "0409", 5, 349, 399),
 			// Tea and coffee.
 			p("Assam Gold Tea 250g", bev, "Terra Organics", pack, "0902", 5, 220, 250),
-			feat(p("Arabica Filter Coffee 500g", bev, "Minto Essentials", pack, "0901", 5, 420, 460)),
-			t("Cold Brew Coffee Can 250ml", bev, "Minto Essentials", pcs, "2101", 18, 99, 110),
+			feat(p("Arabica Filter Coffee 500g", bev, "Veluno Essentials", pack, "0901", 5, 420, 460)),
+			t("Cold Brew Coffee Can 250ml", bev, "Veluno Essentials", pcs, "2101", 18, 99, 110),
 			t("Ginger Kombucha 330ml", bev, "Terra Organics", btl, "2202", 12, 149, 165),
 			// Wellness: batches and expiry (earliest expiry sold first).
 			t("Vitamin C 1000mg Effervescent (20)", well, "PureLeaf Wellness", pack, "2106", 18, 299, 349),
@@ -87,7 +87,7 @@ func mintoMartData() shopData {
 			t("Sunscreen SPF 50 50ml", well, "PureLeaf Wellness", btl, "3304", 18, 449, 499),
 			t("Aloe Vera Gel 150ml", well, "PureLeaf Wellness", btl, "3304", 18, 199, 225),
 			p("Herbal Hand Wash 250ml", well, "PureLeaf Wellness", btl, "3401", 18, 129, 149),
-			p("Bamboo Toothbrush (Pack of 2)", well, "Minto Essentials", pack, "9603", 18, 149, 170),
+			p("Bamboo Toothbrush (Pack of 2)", well, "Veluno Essentials", pack, "9603", 18, 149, 170),
 			// Fashion: sizes and colours.
 			{name: "Men's Linen Shirt", cat: men, brand: "Loomcraft", unit: pcs, hsn: "6205", tax: 5, price: 1499, mrp: 1799, article: "MLS-01",
 				sizes: []string{"S", "M", "L", "XL"}, colours: []string{"White", "Sage Green"}, attrs: fa("Men", "Spring/Summer", "Linen"), featured: true},
@@ -113,7 +113,7 @@ func mintoMartData() shopData {
 			p("Bamboo Cutting Board", home, "Hearth & Co", pcs, "4419", 18, 799, 899),
 			feat(p("Copper Water Bottle 1L", home, "Hearth & Co", btl, "7418", 18, 1299, 1499)),
 			// Accessories (two on low stock).
-			p("Canvas Tote Bag", acc, "Minto Essentials", pcs, "4202", 18, 499, 599),
+			p("Canvas Tote Bag", acc, "Veluno Essentials", pcs, "4202", 18, 499, 599),
 			buy(p("Leather Wallet", acc, "Loomcraft", pcs, "4202", 18, 999, 1199), 6),
 			buy(p("Cotton Socks (3 pairs)", acc, "Loomcraft", pack, "6115", 5, 299, 349), 7),
 		},

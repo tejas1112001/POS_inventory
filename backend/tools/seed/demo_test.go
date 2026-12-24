@@ -12,7 +12,7 @@ const featuredLimit = 8
 func TestFeaturedPicks(t *testing.T) {
 	names := map[string]bool{}
 	mainCount := 0
-	for _, p := range mintoMartData().products {
+	for _, p := range velunoData().products {
 		names[p.name] = true
 		if p.featured {
 			mainCount++
@@ -36,7 +36,7 @@ func TestFeaturedPicks(t *testing.T) {
 	}
 	for _, n := range branchStockNames {
 		if !names[n] {
-			t.Errorf("%q is stocked in the second store but is not a Minto Mart product", n)
+			t.Errorf("%q is stocked in the second store but is not a Veluno product", n)
 		}
 	}
 }

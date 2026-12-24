@@ -10,10 +10,10 @@
 //	SEED_PASSWORD=... go run ./tools/seed -kind retail \
 //	    -url https://test-retail.localhost:8443 -email owner@retail.test
 //
-// The full demo shop (Minto Mart, see DEMO_IMAGES.md at the repo root):
+// The full demo shop (Veluno, see DEMO_IMAGES.md at the repo root):
 //
-//	SEED_PASSWORD=... SEED_STAFF_PASSWORD=... go run ./tools/seed -kind minto-mart \
-//	    -url https://minto-mart.<domain> -email store@mintobill.com -images ../demo-images
+//	SEED_PASSWORD=... SEED_STAFF_PASSWORD=... go run ./tools/seed -kind veluno \
+//	    -url https://veluno.<domain> -email support.mintobill@gmail.com -images ../demo-images
 //
 // Dev, test and demo shops only.
 package main
@@ -38,12 +38,12 @@ import (
 )
 
 func main() {
-	kind := flag.String("kind", "", "retail, clothing, pharmacy or minto-mart (the full demo shop)")
+	kind := flag.String("kind", "", "retail, clothing, pharmacy or veluno (the full demo shop)")
 	base := flag.String("url", "", "the shop's address, e.g. https://test-retail.localhost:8443")
 	email := flag.String("email", "", "the owner's email")
 	insecure := flag.Bool("insecure", false, "accept a self-signed certificate (local Caddy); on by default for *.localhost")
 	images := flag.String("images", "", "folder with pictures (see DEMO_IMAGES.md); attached when a record is made")
-	listImages := flag.Bool("list-images", false, "print the picture files -kind minto-mart looks for, then stop")
+	listImages := flag.Bool("list-images", false, "print the picture files -kind veluno looks for, then stop")
 	flag.Parse()
 	if *listImages {
 		printImageList()
@@ -51,7 +51,7 @@ func main() {
 	}
 	pw := os.Getenv("SEED_PASSWORD")
 	if *base == "" || *email == "" || pw == "" {
-		fmt.Fprintln(os.Stderr, "usage: SEED_PASSWORD=... seed -kind retail|clothing|pharmacy|minto-mart -url https://<shop> -email <owner> [-images DIR]")
+		fmt.Fprintln(os.Stderr, "usage: SEED_PASSWORD=... seed -kind retail|clothing|pharmacy|veluno -url https://<shop> -email <owner> [-images DIR]")
 		os.Exit(2)
 	}
 	var data shopData
@@ -62,10 +62,10 @@ func main() {
 		data = clothingData()
 	case "pharmacy":
 		data = pharmacyData()
-	case "minto-mart":
-		data = mintoMartData()
+	case "veluno":
+		data = velunoData()
 	default:
-		fmt.Fprintln(os.Stderr, "-kind must be retail, clothing, pharmacy or minto-mart")
+		fmt.Fprintln(os.Stderr, "-kind must be retail, clothing, pharmacy or veluno")
 		os.Exit(2)
 	}
 	u, err := url.Parse(strings.TrimRight(*base, "/"))
@@ -236,8 +236,8 @@ type product struct {
 	price, mrp                  float64 // mrp 0: none (loose goods)
 	loose                       bool    // sold by weight: fractions allowed
 	untracked                   bool    // pharmacy: no batches (sundries)
-	tracked                     bool    // minto-mart: batches and expiry
-	featured                    bool    // minto-mart: featured on the online shop
+	tracked                     bool    // veluno: batches and expiry
+	featured                    bool    // veluno: featured on the online shop
 	// clothing: a variable product over size × colour
 	article string
 	sizes   []string
@@ -284,7 +284,7 @@ type seeder struct {
 	ids   map[string]map[string]float64 // kind → name → id
 	vars  []*variant
 	made  map[string]int
-	// minto-mart
+	// veluno
 	images string
 	branch float64
 }
@@ -315,7 +315,7 @@ func (s *seeder) run() error {
 	s.store = num(stores[0].(map[string]any)["id"])
 	fmt.Fprintf(os.Stdout, "store %v: %s\n", s.store, str(stores[0].(map[string]any)["name"]))
 
-	if s.kind == "minto-mart" {
+	if s.kind == "veluno" {
 		s.setupShop()
 	}
 	s.named("categories", "/api/categories", s.d.categories, func(n string) any {
@@ -367,11 +367,11 @@ func (s *seeder) run() error {
 	})
 	s.products()
 	s.purchases()
-	if s.kind == "pharmacy" || s.kind == "minto-mart" {
+	if s.kind == "pharmacy" || s.kind == "veluno" {
 		s.expireOne()
 	}
 	s.sales()
-	if s.kind == "minto-mart" {
+	if s.kind == "veluno" {
 		s.demoExtras()
 	}
 	return nil
@@ -459,8 +459,8 @@ func (s *seeder) prefix() (string, int) {
 		return "SD-RT", 1
 	case "clothing":
 		return "SD-CL", 2
-	case "minto-mart":
-		return "SD-MM", 4
+	case "veluno":
+		return "SD-MM", 4 // kept from the name Minto Mart (see demo.go)
 	}
 	return "SD-PH", 3
 }
@@ -564,7 +564,7 @@ func (s *seeder) products() {
 		if s.kind == "pharmacy" {
 			body["tracksBatches"] = !p.untracked
 		}
-		if s.kind == "minto-mart" {
+		if s.kind == "veluno" {
 			body["tracksBatches"] = p.tracked
 			s.withImage(body, "products", p.name)
 		}
@@ -650,7 +650,7 @@ func (s *seeder) purchases() {
 			continue
 		}
 		status := "Received"
-		if s.kind == "pharmacy" || s.kind == "minto-mart" {
+		if s.kind == "pharmacy" || s.kind == "veluno" {
 			status = "Ordered" // batches come with the receipt
 		}
 		pay, paid := []string{"Paid", "Partial", "Unpaid"}[g%3], 0.0
@@ -685,7 +685,7 @@ func (s *seeder) purchases() {
 // finishPurchase picks up a purchase made by an earlier run: its stock,
 // and for pharmacy the batches if they were never received.
 func (s *seeder) finishPurchase(old map[string]any, vs []*variant, qtys map[*variant]float64) {
-	if str(old["status"]) != "Received" && (s.kind == "pharmacy" || s.kind == "minto-mart") {
+	if str(old["status"]) != "Received" && (s.kind == "pharmacy" || s.kind == "veluno") {
 		r := s.c.do("GET", fmt.Sprintf("/api/purchases/%v", old["id"]), nil, nil)
 		s.receive(r.obj(), vs, qtys, rand.New(rand.NewPCG(9, 9))) //nolint:gosec // repeatable sample data
 	}
@@ -900,11 +900,11 @@ func (s *seeder) returns() {
 		return out
 	}
 	nReturns := 2
-	if s.kind != "retail" && s.kind != "minto-mart" {
+	if s.kind != "retail" && s.kind != "veluno" {
 		nReturns = 1
 	}
 	reason := map[string][2]string{"retail": {"Pack was damaged", "damaged"}, "clothing": {"Stitching came loose", "defective"},
-		"pharmacy": {"Doctor changed the medicine", "resellable"}, "minto-mart": {"Item was damaged", "damaged"}}[s.kind]
+		"pharmacy": {"Doctor changed the medicine", "resellable"}, "veluno": {"Item was damaged", "damaged"}}[s.kind]
 	for n := 1; n <= nReturns && n <= len(recent); n++ {
 		note := fmt.Sprintf("Seed return %02d", n)
 		if done[note] {
@@ -922,7 +922,7 @@ func (s *seeder) returns() {
 		}
 		s.made["returns"]++
 	}
-	if (s.kind != "clothing" && s.kind != "minto-mart") || done["Seed exchange 01"] || len(recent) <= nReturns {
+	if (s.kind != "clothing" && s.kind != "veluno") || done["Seed exchange 01"] || len(recent) <= nReturns {
 		return
 	}
 	// Size exchange: a customer swaps a garment for the next size up.

@@ -1,7 +1,13 @@
 package main
 
-// The extra steps for -kind minto-mart, the full demo shop. Each step checks
+// The extra steps for -kind veluno, the full demo shop. Each step checks
 // what is already there first, so running the seed again is safe.
+//
+// The shop was called Minto Mart from 2026-12-20 to 2026-12-24. Its
+// internal codes keep that name: the SD-MM SKUs, the SEED-MI-* purchase
+// references and the seed-minto-mart-* idempotency keys. The live shop's
+// records were made with them, and new codes would make a re-run add
+// everything again.
 
 import (
 	"bytes"
@@ -22,8 +28,8 @@ import (
 )
 
 const (
-	mainStoreName   = "Minto Mart Koramangala"
-	branchStoreName = "Minto Mart Indiranagar"
+	mainStoreName   = "Veluno Koramangala"
+	branchStoreName = "Veluno Indiranagar"
 )
 
 // ------------------------------------------------------------- pictures
@@ -109,7 +115,7 @@ func (s *seeder) upload(path, purpose string) string {
 
 // withImage adds "image" to a new record's body when its picture exists.
 func (s *seeder) withImage(body map[string]any, folder, name string) map[string]any {
-	if s.kind != "minto-mart" {
+	if s.kind != "veluno" {
 		return body
 	}
 	if u := s.upload(s.picture(folder, name), purposes[folder]); u != "" {
@@ -125,14 +131,14 @@ func (s *seeder) withImage(body map[string]any, folder, name string) map[string]
 func (s *seeder) setupShop() {
 	set := s.c.do("GET", "/api/settings", nil, nil).obj()
 	body := map[string]any{
-		"businessName": "Minto Mart", "legalName": "Minto Mart Retail Pvt Ltd",
+		"businessName": "Veluno", "legalName": "Veluno Lifestyle Pvt Ltd",
 		"address": "80 Feet Road, Koramangala 4th Block\nBengaluru, Karnataka 560034",
 		"phone":   "+91 98450 00100", "email": "store@mintobill.com",
 		"currency": "INR", "locale": "en-IN", "timezone": "Asia/Kolkata",
 		"taxLabel": "GST", "stateCode": "29", "taxRegistrationNo": gstin("29AAAAA0000A1Z"), "taxSplit": "cgst_sgst",
-		"pricesIncludeTax": true, "maxDiscountPct": 15, "invoicePrefix": "MM",
-		"receiptHeader":    "Thank you for shopping at Minto Mart!",
-		"receiptFooter":    "Exchanges within 15 days with this receipt.\nShop online: minto-mart.mintobill.com",
+		"pricesIncludeTax": true, "maxDiscountPct": 15, "invoicePrefix": "VEL",
+		"receiptHeader":    "Thank you for shopping at Veluno!",
+		"receiptFooter":    "Exchanges within 15 days with this receipt.\nShop online: veluno.mintobill.com",
 		"showMrpOnReceipt": true, "lowStockEmail": false, "receiptPaper": "80mm",
 	}
 	if str(set["logo"]) == "" {
@@ -143,7 +149,7 @@ func (s *seeder) setupShop() {
 	if r := s.c.do("PUT", "/api/settings", body, nil); r.code != 200 {
 		fail("shop settings: %d %s", r.code, r.raw)
 	}
-	fmt.Fprintln(os.Stdout, "shop settings: Minto Mart, GSTIN", gstin("29AAAAA0000A1Z"))
+	fmt.Fprintln(os.Stdout, "shop settings: Veluno, GSTIN", gstin("29AAAAA0000A1Z"))
 
 	all := []string{"product_attributes", "barcode_labels", "stock_counts", "batch_expiry"}
 	if r := s.c.do("PUT", "/api/settings/business", map[string]any{"modules": all}, nil); r.code != 200 {
@@ -161,7 +167,7 @@ func (s *seeder) setupShop() {
 	if r := s.c.do("PUT", "/api/settings/batches", map[string]any{"nearExpiryDays": 90, "minDaysToSell": 15, "expiryDigest": false}, nil); r.code != 200 {
 		fail("batch rules: %d %s", r.code, r.raw)
 	}
-	lay := map[string]any{"layouts": []any{map[string]any{"id": "minto-mart-tag", "name": "Minto Mart tag 50 x 30",
+	lay := map[string]any{"layouts": []any{map[string]any{"id": "veluno-tag", "name": "Veluno tag 50 x 30",
 		"pageWidth": 50, "pageHeight": 30, "marginTop": 0, "marginLeft": 0, "labelWidth": 50, "labelHeight": 30,
 		"columns": 1, "rows": 1, "gapX": 0, "gapY": 0, "fields": []string{"name", "variant", "price", "mrp", "barcode", "barcodeText"}}}}
 	if r := s.c.do("PUT", "/api/settings/labels", lay, nil); r.code != 200 {
@@ -787,7 +793,7 @@ func (s *seeder) onlineShop() {
 		desc, hours, phone string
 		logo, banner       string
 	}
-	shops := []st{{s.store, "Minto Mart is a neighbourhood lifestyle store in Koramangala: organic pantry staples, wellness, linen and cotton clothing, shoes and slow-living home goods.",
+	shops := []st{{s.store, "Veluno is a neighbourhood lifestyle store in Koramangala: organic pantry staples, wellness, linen and cotton clothing, shoes and slow-living home goods.",
 		"Mon-Sun 10:00-21:30", "+91 98450 00100", "store-logo", "banner"}}
 	if s.branch != 0 {
 		shops = append(shops, st{s.branch, "Our Indiranagar corner: coffee, chocolate and gifts to take home.",
@@ -838,7 +844,7 @@ func (s *seeder) onlineShop() {
 // campaign saves an email campaign as a draft. It is never sent.
 func (s *seeder) campaign() {
 	for _, it := range s.c.do("GET", "/api/campaigns", nil, nil).list() {
-		if strings.HasPrefix(str(it.(map[string]any)["name"]), "New Year at Minto Mart") {
+		if strings.HasPrefix(str(it.(map[string]any)["name"]), "New Year at Veluno") {
 			return
 		}
 	}
@@ -848,9 +854,9 @@ func (s *seeder) campaign() {
 			ids = append(ids, s.ids["customers"][c.name])
 		}
 	}
-	html := `<h1>New Year at Minto Mart</h1><p>Start 2027 slow and easy: 15% off linen, candles and wellness from 26 December to 5 January.</p>` +
-		`<p>Visit us in Koramangala or Indiranagar, or browse the online shop.</p><p>See you soon,<br>Team Minto Mart</p>`
-	r := s.c.do("POST", "/api/campaigns", map[string]any{"name": "New Year at Minto Mart (draft)", "subject": "15% off to start 2027 at Minto Mart",
+	html := `<h1>New Year at Veluno</h1><p>Start 2027 slow and easy: 15% off linen, candles and wellness from 26 December to 5 January.</p>` +
+		`<p>Visit us in Koramangala or Indiranagar, or browse the online shop.</p><p>See you soon,<br>Team Veluno</p>`
+	r := s.c.do("POST", "/api/campaigns", map[string]any{"name": "New Year at Veluno (draft)", "subject": "15% off to start 2027 at Veluno",
 		"html": html, "audience": "selected", "customerIds": ids}, nil)
 	if r.code != 201 && r.code != 200 {
 		fmt.Fprintf(os.Stdout, "  campaign draft skipped: %d %s\n", r.code, r.raw)
@@ -859,9 +865,9 @@ func (s *seeder) campaign() {
 	s.made["campaign drafts"]++
 }
 
-// printImageList prints every picture path the minto-mart seed looks for.
+// printImageList prints every picture path the veluno seed looks for.
 func printImageList() {
-	d := mintoMartData()
+	d := velunoData()
 	for _, f := range []string{"logo", "store-logo", "banner", "branch-banner"} {
 		fmt.Fprintln(os.Stdout, "shop/"+f+".png")
 	}
