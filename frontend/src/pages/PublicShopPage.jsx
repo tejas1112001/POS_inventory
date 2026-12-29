@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, Clock, LayoutGrid, LogIn, MapPin, PackageSearch, Phone, Search, ShoppingBag, Star, Store, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Clock, LayoutGrid, LogIn, MapPin, PackageSearch, Phone, Search, ShoppingBag, Star, Store, X } from 'lucide-react';
 import { toast } from '../../shared/toast/store';
 import { EmptyBag, Waves } from '@/components/storefront/Art';
 import ProductCard from '@/components/storefront/ProductCard';
@@ -11,10 +11,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { shortStoreName } from '@/lib/storefront';
 import { cn } from '@/lib/utils';
 
-const SORTS = [
-  { value: 'newest', label: 'Newest first' },
-  { value: 'name_asc', label: 'Name: A to Z' },
-];
 const GRID = 'grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 xl:grid-cols-5';
 const WIDTH = 'mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8';
 const FIELD =
@@ -77,13 +73,13 @@ function useShop(api, onMissing) {
 
 // useProducts loads the products for the filters, a page at a time. The
 // first page is asked for together with the shop's header, not after it.
-function useProducts(api, { query, categoryId, sort }) {
+function useProducts(api, { query, categoryId }) {
   const [limit] = useState(pageSize); // the same for every page of the list
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState({ key: null, items: [], total: 0, page: 0, pages: 0, failed: false });
   const [loadingMore, setLoadingMore] = useState(false);
 
-  const params = new URLSearchParams({ sort, limit });
+  const params = new URLSearchParams({ sort: 'newest', limit });
   if (query) params.set('search', query);
   if (categoryId) params.set('categoryId', categoryId);
   const url = `${api}/products?${params}`;
@@ -154,13 +150,13 @@ function StoreSwitcher({ stores, shop, homeSlug }) {
   const navigate = useNavigate();
   const path = (slug) => (homeSlug && slug.toLowerCase() === homeSlug.toLowerCase() ? '/' : `/shop/${encodeURIComponent(slug)}`);
   return (
-    <label className="relative max-w-[50%] min-w-0 shrink-0 sm:max-w-56">
+    <label className="relative max-w-[40%] min-w-0 shrink-0 sm:max-w-56">
       <span className="sr-only">Store</span>
       <MapPin aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-primary" />
       <select
         value={shop.slug}
         onChange={(e) => navigate(path(e.target.value))}
-        className={cn(FIELD, 'w-full cursor-pointer appearance-none rounded-full pr-9 pl-8.5 font-medium text-ellipsis text-navy hover:border-primary/50 sm:h-11')}
+        className={cn(FIELD, 'w-full cursor-pointer appearance-none rounded-full pr-9 pl-8.5 max-sm:pr-7.5 max-sm:pl-8 font-medium text-ellipsis text-navy hover:border-primary/50 sm:h-11')}
       >
         {stores.map((s) => (
           <option key={s.slug} value={s.slug}>
@@ -244,7 +240,7 @@ function FeaturedRow({ products, productPath }) {
       >
         {products.map((p) => (
           <li key={p.id} className="shrink-0 basis-[43%] snap-start sm:basis-[calc((100%-2.5rem)/3)] lg:basis-[calc((100%-3.75rem)/4)] xl:basis-[calc((100%-5rem)/5)]">
-            <ProductCard product={p} to={productPath(p)} />
+            <ProductCard product={p} to={productPath(p)} inRow />
           </li>
         ))}
       </ul>
@@ -430,13 +426,13 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
   const navigate = useNavigate();
 
   const [text, setText] = useState('');
+  const [searching, setSearching] = useState(false); // the search box has the focus
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState(null);
-  const [sort, setSort] = useState('newest');
 
   const { shop, failed, categories, featured, stores, retry } = useShop(api, onMissing);
   const open = !!shop?.isPublicEnabled;
-  const list = useProducts(api, { query, categoryId, sort });
+  const list = useProducts(api, { query, categoryId });
 
   const closeProduct = () => {
     if (navState?.fromList) navigate(-1);
@@ -511,6 +507,9 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
   // Several stores: on a phone the picker sits beside the name and the search
   // gets its own row. One store: everything fits in one row.
   const manyStores = stores.length > 1 && stores.some((s) => s.slug === shop.slug);
+  // Phones, one store: the name and the search share a line. The search is
+  // small (name 80%, search 20%) and takes the name's place while it is used.
+  const wideSearch = manyStores || searching || !!text;
   // Nothing listed at all: the page is just the picture, without filters.
   const empty = !filtered && !featured.length && !list.items.length && !list.loading && !list.failed;
 
@@ -523,12 +522,24 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
     <div className={shell}>
       <header className="sticky top-0 z-30 shrink-0 border-b-2 border-teal/40 bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/85">
         <div className={cn(WIDTH, 'flex items-center gap-3 py-2.5 sm:gap-6 sm:py-3.5', manyStores && 'max-sm:flex-wrap max-sm:justify-between max-sm:gap-y-2.5')}>
-          <div className={cn('flex max-w-[52%] min-w-0 shrink-0 items-center gap-2.5 sm:max-w-[40%] sm:gap-3', manyStores && 'max-sm:max-w-none max-sm:flex-1')}>
+          <div className={cn('flex min-w-0 items-center gap-2.5 max-sm:shrink sm:max-w-[40%] sm:shrink-0 sm:gap-3', (manyStores || !wideSearch) && 'max-sm:flex-1')}>
             <ShopLogo shop={shop} className="size-9 text-base sm:size-12 sm:text-xl" />
-            <h1 className="truncate text-base leading-tight font-bold text-navy sm:text-2xl">{shop.name}</h1>
+            <h1
+              className={cn(
+                'min-w-0 text-base leading-tight font-bold break-words text-navy sm:truncate sm:text-2xl',
+                manyStores || !wideSearch ? 'max-sm:line-clamp-2' : 'max-sm:sr-only'
+              )}
+            >
+              {shop.name}
+            </h1>
           </div>
-          <div className={cn('relative min-w-28 flex-1 sm:mx-auto sm:max-w-2xl', manyStores && 'max-sm:order-last max-sm:basis-full')}>
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-primary sm:left-4 sm:size-[18px]" />
+          <div className={cn('relative flex-1 sm:mx-auto sm:min-w-28 sm:max-w-2xl', manyStores && 'max-sm:order-last max-sm:basis-full', !wideSearch && 'max-sm:flex-none max-sm:basis-1/5')}>
+            <Search
+              className={cn(
+                'pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-primary sm:left-4 sm:size-[18px]',
+                !wideSearch && 'max-sm:left-1/2 max-sm:size-[18px] max-sm:-translate-x-1/2'
+              )}
+            />
             <input
               type="search"
               aria-label="Search products"
@@ -536,13 +547,18 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
               maxLength={100}
               value={text}
               onChange={(e) => setText(e.target.value)}
+              onFocus={() => setSearching(true)}
+              onBlur={() => setSearching(false)}
               className="peer h-10 w-full rounded-full border border-[#e3e9ea] bg-[#f1f5f5] pr-10 pl-9.5 text-sm sm:h-11 sm:pr-11 sm:pl-11 sm:text-[15px] placeholder:text-muted-foreground focus-visible:border-primary focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
             />
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 right-3 left-9.5 -translate-y-1/2 truncate text-sm text-muted-foreground peer-[:not(:placeholder-shown)]:hidden sm:left-11 sm:text-[15px]"
+              className={cn(
+                'pointer-events-none absolute top-1/2 right-3 left-9.5 -translate-y-1/2 truncate text-sm text-muted-foreground peer-[:not(:placeholder-shown)]:hidden sm:left-11 sm:text-[15px]',
+                !wideSearch && 'max-sm:hidden'
+              )}
             >
-              Search<span className={cn(!manyStores && 'max-[399px]:hidden')}> products</span>…
+              Search products…
             </span>
             {text && (
               <button
@@ -600,18 +616,7 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
         {showFeatured && <FeaturedRow products={featured} productPath={productPath} />}
 
         <section aria-label="Products" className="space-y-4 sm:space-y-6">
-          {!empty && (
-            <div className="flex items-center justify-between gap-3">
-              {showFeatured ? (
-                <h2 className="shrink-0 text-xl leading-tight font-bold sm:text-2xl">All products</h2>
-              ) : (
-                <p aria-hidden="true" className="shrink-0 text-sm text-muted-foreground">
-                  {list.loading || list.failed ? '' : count}
-                </p>
-              )}
-              <FilterSelect label="Sort by" icon={ArrowUpDown} value={sort} onChange={setSort} options={SORTS} className="w-44 sm:w-60" />
-            </div>
-          )}
+          {showFeatured && <h2 className="text-xl leading-tight font-bold sm:text-2xl">All products</h2>}
           {/* Not shown; tells screen readers what a search or filter found. */}
           <p className="sr-only" aria-live="polite">
             {list.loading || list.failed ? '' : count}
@@ -629,10 +634,7 @@ export default function PublicShopPage({ slug, homeSlug = null, onMissing }) {
                 ))}
               </div>
               {list.page < list.pages && !list.loading && (
-                <div className="mt-8 flex flex-col items-center gap-3">
-                  <p className="text-sm text-muted-foreground">
-                    Showing {list.items.length} of {list.total} products
-                  </p>
+                <div className="mt-8 flex justify-center">
                   <Button variant="outline" size="lg" onClick={list.loadMore} disabled={list.loadingMore}>
                     {list.loadingMore ? 'Loading…' : 'Show more products'}
                   </Button>
