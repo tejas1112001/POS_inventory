@@ -871,7 +871,9 @@ const AddProduct = () => {
                   </select>
                 </div>
                 
-                <div className="pos-table-wrap">
+                {/* Rows become cards where the table does not fit (index.css). The
+                    inputs are found by name, so each is on the page once. */}
+                <div className="pos-table-wrap variant-rows">
                   <table className="pos-table">
                     <thead>
                       <tr>
@@ -891,7 +893,7 @@ const AddProduct = () => {
                         const example = ['Red', 'Blue'][idx];
                         return (
                           <tr key={row.id}>
-                            <td className="px-4 py-3">
+                            <td data-label="Variation">
                               <input name={`variantAttribute${n}`}
                                 type="text"
                                 aria-label={`Variation, row ${n}`}
@@ -900,7 +902,7 @@ const AddProduct = () => {
                                 placeholder="Color"
                               />
                             </td>
-                            <td className="px-4 py-3">
+                            <td data-label="Variant value">
                               <input name={`variantValue${n}`}
                                 type="text"
                                 aria-label={`Variant value, row ${n}`}
@@ -908,7 +910,7 @@ const AddProduct = () => {
                                 placeholder={example || 'Value'}
                               />
                             </td>
-                            <td className="px-4 py-3">
+                            <td data-label="SKU" className="variant-wide">
                               <input name={`variantSKU${n}`}
                                 type="text"
                                 aria-label={`SKU, row ${n}`}
@@ -916,7 +918,7 @@ const AddProduct = () => {
                                 placeholder={example ? `FD001-${example.toUpperCase()}` : 'SKU'}
                               />
                             </td>
-                            <td className="px-4 py-3">
+                            <td data-label="Quantity" className="variant-wide">
                               <div className="flex items-center">
                                 <button type="button" className="px-2 py-1 bg-gray-200 rounded-l" aria-hidden="true" tabIndex={-1} onClick={(e) => bumpQty(e, -1)}>-</button>
                                 <input name={`variantQuantity${n}`}
@@ -928,7 +930,7 @@ const AddProduct = () => {
                                 <button type="button" className="px-2 py-1 bg-gray-200 rounded-r" aria-hidden="true" tabIndex={-1} onClick={(e) => bumpQty(e, 1)}>+</button>
                               </div>
                             </td>
-                            <td className="px-4 py-3">
+                            <td data-label="Purchase price">
                               <input name={`variantCost${n}`}
                                 type="number"
                                 step="0.01" min="0"
@@ -937,7 +939,7 @@ const AddProduct = () => {
                                 placeholder="Optional"
                               />
                             </td>
-                            <td className="px-4 py-3">
+                            <td data-label="Price">
                               <input name={`variantPrice${n}`}
                                 type="number"
                                 step="0.01" min="0"
@@ -946,7 +948,7 @@ const AddProduct = () => {
                                 placeholder="7.99"
                               />
                             </td>
-                            <td className="px-4 py-3">
+                            <td data-label="MRP" className="variant-wide">
                               <input name={`variantMrp${n}`}
                                 type="number"
                                 step="0.01" min="0"
@@ -957,26 +959,28 @@ const AddProduct = () => {
                               />
                               {mrpWarn[n] && <p id={`variantMrpWarn${n}`} className="mt-1 text-xs text-danger">{mrpWarn[n]}</p>}
                             </td>
-                            <td className="px-4 py-3 flex space-x-2">
-                              <button
-                                type="button"
-                                className="p-1 text-black hover:bg-blue-50 rounded"
-                                aria-label={`Add a variant row after row ${n}`}
-                                title="Add a row below"
-                                onClick={() => addVariantRow(row.id)}
-                              >
-                                <PlusCircleIcon className="w-5 h-5" />
-                              </button>
-                              <button
-                                type="button"
-                                className="p-1 text-red-600 hover:bg-red-50 rounded disabled:opacity-40 disabled:hover:bg-transparent"
-                                aria-label={`Remove row ${n}`}
-                                title={variantRows.length > 1 ? 'Remove this row' : 'At least one row is needed'}
-                                disabled={variantRows.length <= 1}
-                                onClick={() => removeVariantRow(row.id)}
-                              >
-                                <XMarkIcon className="w-5 h-5" />
-                              </button>
+                            <td data-label={`Variant ${n}`} className="variant-actions">
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  className="p-1 text-black hover:bg-blue-50 rounded"
+                                  aria-label={`Add a variant row after row ${n}`}
+                                  title="Add a row below"
+                                  onClick={() => addVariantRow(row.id)}
+                                >
+                                  <PlusCircleIcon className="w-5 h-5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="p-1 text-red-600 hover:bg-red-50 rounded disabled:opacity-40 disabled:hover:bg-transparent"
+                                  aria-label={`Remove row ${n}`}
+                                  title={variantRows.length > 1 ? 'Remove this row' : 'At least one row is needed'}
+                                  disabled={variantRows.length <= 1}
+                                  onClick={() => removeVariantRow(row.id)}
+                                >
+                                  <XMarkIcon className="w-5 h-5" />
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );

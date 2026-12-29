@@ -278,6 +278,77 @@ body,
   @apply overflow-x-auto rounded-2xl border bg-card shadow-xs;
 }
 
+/* The variant rows of Add product: a table where all its columns fit, one
+   labelled card per variant where they do not. It goes by the width of the
+   form, not the screen (the sidebar takes some of it). */
+.variant-rows {
+  container-type: inline-size;
+}
+@container (max-width: 51.99rem) {
+  .variant-rows > .pos-table {
+    display: block;
+    min-width: 0;
+  }
+  .variant-rows thead {
+    display: none;
+  }
+  .variant-rows tbody {
+    display: block;
+  }
+  .variant-rows tbody tr {
+    @apply grid grid-cols-2 items-start gap-3 border-b border-border p-3;
+  }
+  .variant-rows tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .variant-rows tbody td {
+    @apply block min-w-0 border-0 p-0;
+  }
+  .variant-rows tbody td::before {
+    content: attr(data-label);
+    @apply mb-1 block text-xs font-medium text-muted-foreground;
+  }
+  .variant-rows tbody td.variant-wide {
+    grid-column: 1 / -1;
+  }
+  /* The card's top line: "Variant 1" and its add / remove buttons. */
+  .variant-rows tbody td.variant-actions {
+    @apply order-first flex items-center justify-between;
+    grid-column: 1 / -1;
+  }
+  .variant-rows tbody td.variant-actions::before {
+    @apply mb-0 text-sm font-semibold text-foreground;
+  }
+  /* Big enough to tap; 16px text keeps iPhones from zooming in. */
+  .variant-rows input {
+    @apply h-11 min-w-0 flex-1 text-base;
+  }
+  .variant-rows button {
+    @apply flex h-11 min-w-11 shrink-0 items-center justify-center;
+  }
+}
+@container (min-width: 36rem) and (max-width: 51.99rem) {
+  .variant-rows tbody tr {
+    @apply grid-cols-4;
+  }
+  .variant-rows tbody td.variant-wide {
+    grid-column: auto;
+  }
+}
+/* As a table: even columns, so a long MRP warning wraps under its box
+   instead of squeezing the others. */
+@container (min-width: 52rem) {
+  .variant-rows > .pos-table {
+    table-layout: fixed;
+  }
+  .variant-rows th:nth-child(4) {
+    width: 9rem;
+  }
+  .variant-rows th:last-child {
+    width: 6rem;
+  }
+}
+
 /* Brand surfaces (moodboard gradients). Plain backgrounds, no blur, so
    they cost nothing at run time. */
 .bg-brand-gradient {
