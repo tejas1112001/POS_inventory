@@ -18,7 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ProductImage } from '@/components/shared/product-image';
-import { CategoryPill, ProductTile, VariantSheet } from '@/components/pos/catalog';
+import { CategoryPill, ProductTile, TileGrid, VariantSheet } from '@/components/pos/catalog';
 import { lockedByOther as isLockedByOther, productStock, variantLabel, variantStock, variantsOf } from '@/components/pos/stock';
 import { formatCurrency } from '@/lib/format';
 import { addQty, fmtQty } from '@/lib/qty';
@@ -538,11 +538,11 @@ export default function POS() {
               <p className="mt-1 text-xs">Try another search or category.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6">
+            <TileGrid>
               {filteredProducts.map((p) => (
                 <ProductTile key={p.id} product={p} lockedByOther={lockedByOther(p)} onPick={pickProduct} />
               ))}
-            </div>
+            </TileGrid>
           )}
         </div>
 

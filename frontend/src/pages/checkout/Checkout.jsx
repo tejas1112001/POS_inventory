@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { InlineAlert } from '@/components/feedback/InlineAlert';
 import { useConfirm } from '@/components/feedback/ConfirmDialog';
 import { ProductImage } from '@/components/shared/product-image';
-import { CategoryPill, ProductTile, VariantSheet } from '@/components/pos/catalog';
+import { CategoryPill, ProductTile, TileGrid, VariantSheet } from '@/components/pos/catalog';
 import { lockedByOther, productStock, variantsOf } from '@/components/pos/stock';
 import PriceChangedDialog from '@/components/PriceChangedDialog';
 import Receipt from '@/components/Receipt';
@@ -693,7 +693,7 @@ export default function Checkout() {
               <p className="mt-1 text-xs">{category === 'fav' ? 'Tap the star on a product to add it.' : 'Try another search or category.'}</p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 xl:grid-cols-4 2xl:grid-cols-6">
+            <TileGrid>
               {shown.map((p) => (
                 <ProductTile
                   key={p.id}
@@ -706,7 +706,7 @@ export default function Checkout() {
                   onToggleFavourite={toggleFav}
                 />
               ))}
-            </div>
+            </TileGrid>
           )}
         </div>
 

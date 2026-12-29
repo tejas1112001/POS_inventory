@@ -17,6 +17,9 @@ import { categoryConfig, unitConfig } from '@/pages/recordConfigs';
 import { api } from '@/services/api';
 import { loadLists } from '@/services/lists';
 import { cn } from '@/lib/utils';
+import { uploadProductPictures } from '@/services/productImages';
+import { forgetUploads } from '@/lib/productImages';
+import ProductImagesField from './ProductImagesField';
 import QuickVariantRows from './QuickVariantRows';
 import { MiniField } from './MiniField';
 import { inputProps, miniInputCls, moneyAttrs, qtyAttrs } from '@/lib/miniInputs';
@@ -39,7 +42,7 @@ function enterToNext(e) {
   const t = e.target;
   if (e.key !== 'Enter' || t.tagName !== 'INPUT' || ['checkbox', 'radio', 'submit', 'button'].includes(t.type)) return;
   e.preventDefault();
-  const boxes = [...e.currentTarget.querySelectorAll('input:not([type=checkbox]):not([disabled]), select:not([disabled])')];
+  const boxes = [...e.currentTarget.querySelectorAll('input:not([type=checkbox]):not([type=file]):not([disabled]), select:not([disabled])')];
   boxes[boxes.indexOf(t) + 1]?.focus();
 }
 
@@ -63,6 +66,8 @@ export default function QuickAddProductForm({ onDirtyChange }) {
   const [serverErrs, setServerErrs] = useState({ fields: {}, rows: {} });
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pictures, setPictures] = useState([]);
+  const [preparing, setPreparing] = useState(false);
   const [last, setLast] = useState(null);
   const [quickAdd, setQuickAdd] = useState(null);
   const nameRef = useRef(null);
@@ -92,7 +97,7 @@ export default function QuickAddProductForm({ onDirtyChange }) {
   const sizes = useMemo(() => choicesOf(defs, isSize), [defs]);
   const colours = useMemo(() => choicesOf(defs, isColour), [defs]);
 
-  const dirty = typedAnything(form);
+  const dirty = typedAnything(form) || pictures.length > 0;
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -151,6 +156,7 @@ export default function QuickAddProductForm({ onDirtyChange }) {
   };
 
   const save = async (again) => {
+    if (busy || preparing) return;
     setTried(true);
     setNotice('');
     setServerErrs({ fields: {}, rows: {} });
@@ -162,7 +168,9 @@ export default function QuickAddProductForm({ onDirtyChange }) {
     }
     setBusy(true);
     try {
-      const created = await api.post('/api/products', quickPayload(form, { canGenerateBarcode }), { quiet: true });
+      const body = quickPayload(form, { canGenerateBarcode });
+      if (pictures.length) body.images = await uploadProductPictures(pictures);
+      const created = await api.post('/api/products', body, { quiet: true });
       toast.success(`"${created.name}" added.`);
       if (!again) {
         onDirtyChange?.(false);
@@ -171,11 +179,13 @@ export default function QuickAddProductForm({ onDirtyChange }) {
       }
       setLast({ id: created.id, name: created.name, variants: created.ProductVariants?.length || 1 });
       setForm((f) => ({ ...emptyQuick(), type: f.type, storeId: f.storeId, categoryId: f.categoryId }));
+      setPictures([]);
       setTried(false);
       requestAnimationFrame(() => nameRef.current?.focus());
     } catch (err) {
+      if (err?.fields?.images) forgetUploads(pictures);
       showServerErrors(err);
-      setNotice(err?.message || 'The product could not be saved. Try again.');
+      setNotice(err?.fields?.images || err?.message || 'The product could not be saved. Try again.');
     } finally {
       setBusy(false);
     }
@@ -320,8 +330,10 @@ export default function QuickAddProductForm({ onDirtyChange }) {
               </section>
             )}
 
+            <ProductImagesField id="qa-images" label="Pictures (optional)" items={pictures} onChange={setPictures} onBusy={setPreparing} disabled={busy} />
+
             <p className="text-xs text-muted-foreground">
-              Description, brand, supplier, HSN, discount, picture and the other details can be added later with Edit, or use the full form.
+              Description, brand, supplier, HSN, discount and the other details can be added later with Edit, or use the full form.
             </p>
             {(notice || live.message) && <InlineAlert kind="error">{notice || live.message}</InlineAlert>}
           </FormBody>
@@ -330,11 +342,11 @@ export default function QuickAddProductForm({ onDirtyChange }) {
             <Button variant="outline" asChild className="max-sm:h-11">
               <NavLink to="/products">Cancel</NavLink>
             </Button>
-            <Button type="button" variant="outline" className="max-sm:h-11" disabled={busy || !hasPermission('products', 'create')} onClick={() => save(true)}>
+            <Button type="button" variant="outline" className="max-sm:h-11" disabled={busy || preparing || !hasPermission('products', 'create')} onClick={() => save(true)}>
               <span className="sm:hidden">Save + next</span>
               <span className="max-sm:hidden">Save &amp; add another</span>
             </Button>
-            <Button type="submit" className="max-sm:h-11" disabled={busy || !hasPermission('products', 'create')}>
+            <Button type="submit" className="max-sm:h-11" disabled={busy || preparing || !hasPermission('products', 'create')}>
               {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
               Save
             </Button>

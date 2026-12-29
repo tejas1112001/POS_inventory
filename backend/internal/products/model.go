@@ -75,6 +75,7 @@ type ProductJSON struct {
 	Description      *string          `json:"description"`
 	Status           string           `json:"status"`
 	Image            *string          `json:"image"`
+	Images           []string         `json:"images"` // every picture in order; image is the first
 	Slug             *string          `json:"slug"`
 	SellingType      *string          `json:"sellingType"`
 	ProductType      string           `json:"productType"`
@@ -127,8 +128,9 @@ type ProductJSON struct {
 	Price          decimal.Decimal `json:"price"`
 	Qty            qty.Q           `json:"qty"`
 
-	imageID   *uuid.UUID
-	inclusive bool // the price includes tax (the product's tax type, else the shop default)
+	imageID      *uuid.UUID
+	anyPublished bool // in any store: its pictures are public
+	inclusive    bool // the price includes tax (the product's tax type, else the shop default)
 }
 
 // ImageURL is public while the product is published in a store, otherwise
@@ -205,17 +207,18 @@ func load(ctx context.Context, tx tenancy.TenantTx, ids []int64, o loadOpts) ([]
 		return nil, err
 	}
 	for rows.Next() {
-		p := &ProductJSON{ProductVariants: []VariantJSON{}}
-		var anyPublished bool
+		p := &ProductJSON{ProductVariants: []VariantJSON{}, Images: []string{}}
 		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Status, &p.imageID, &p.Slug, &p.SellingType, &p.ProductType,
 			&p.TaxType, &p.Tax, &p.HSNCode, &p.DiscountType, &p.DiscountValue, &p.Warranties, &p.BarcodeSymbology,
 			&p.CategoryID, &p.SubCategoryID, &p.BrandID, &p.UnitID, &p.SupplierID, &p.CreatedByID, &p.CreatedAt, &p.UpdatedAt,
-			&p.Category, &p.Brand, &p.Unit, &p.CreatedByName, &p.IsPublished, &p.IsFeatured, &anyPublished,
+			&p.Category, &p.Brand, &p.Unit, &p.CreatedByName, &p.IsPublished, &p.IsFeatured, &p.anyPublished,
 			&p.Attributes, &p.VariantDims, &p.ArticleNo, &p.TracksBatches, &p.AllowFraction, &p.Manufacturer, &p.inclusive, &p.BatchStock); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		p.Image = imageURL(p.imageID, anyPublished)
+		if p.Image = imageURL(p.imageID, p.anyPublished); p.Image != nil {
+			p.Images = append(p.Images, *p.Image)
+		}
 		p.CategoryIDC, p.BrandIDC, p.UnitIDC = p.CategoryID, p.BrandID, p.UnitID
 		p.SubCategoryIDC, p.SupplierIDC, p.CreatedByIDC = p.SubCategoryID, p.SupplierID, p.CreatedByID
 		byID[p.ID] = p
@@ -225,6 +228,9 @@ func load(ctx context.Context, tx tenancy.TenantTx, ids []int64, o loadOpts) ([]
 		return nil, err
 	}
 
+	if err := loadImages(ctx, tx, ids, byID); err != nil {
+		return nil, err
+	}
 	if err := loadUnits(ctx, tx, ids, byID); err != nil {
 		return nil, err
 	}

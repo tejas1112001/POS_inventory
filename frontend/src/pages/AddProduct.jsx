@@ -21,8 +21,9 @@ import { qtyStep, roundQty } from '../lib/qty';
 import { checkWizard, formValues, stepClass } from '../lib/wizard';
 import { unitsPayload, unitsProblem } from '../lib/productUnits';
 import ProductUnitsEditor from '../components/forms/ProductUnitsEditor';
-import { IMAGE_ACCEPT } from '../lib/imageCheck';
-import { PHOTO_RULES_TEXT, preparePhoto } from '../lib/imageShrink';
+import { forgetUploads } from '../lib/productImages';
+import { uploadProductPictures } from '../services/productImages';
+import ProductImagesField from '../components/products/ProductImagesField';
 import {
   ArrowLeftIcon,
   ArrowPathIcon,
@@ -151,6 +152,7 @@ const AddProduct = () => {
   const [imageError, setImageError] = useState('');
   // A chosen photo is being made ready; saving waits for it.
   const [imageBusy, setImageBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [suppliers, setSuppliers] = useState([]);
   const [customFields, setCustomFields] = useState({
     warranties: false,
@@ -228,7 +230,7 @@ const AddProduct = () => {
   };
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (imageBusy) return;
+    if (imageBusy || saving) return;
     if (!checkWizard(e.target, goToStep)) return;
     if (unitsError) {
       goToStep(1);
@@ -243,11 +245,6 @@ const AddProduct = () => {
 
     try {
       const data = formValues(e.target);
-      
-      // Convert image to base64 if exists
-      if (selectedImages.length > 0) {
-        data.image = selectedImages[0];
-      }
       
       if (!currentUser || !currentUser.id) throw new Error('Current user ID not found');
       data.createdBy = currentUser.id;
@@ -329,7 +326,6 @@ const AddProduct = () => {
         manufacturer: customFields.manufacturer ? (data.manufacturerName || '').trim() || null : null,
         barcodeSymbology: data.barcodeSymbology,
         sellingType: data.sellingType,
-        image: data.image,
         variants: variants,
         allowFraction,
         units: unitsPayload(unitRows),
@@ -346,37 +342,24 @@ const AddProduct = () => {
         productData.quantityAlert = data.quantityAlert;
       }
       
+      setSaving(true);
+      if (selectedImages.length > 0) productData.images = await uploadProductPictures(selectedImages);
       await api.post('/api/products', productData, { quiet: true });
       toast.success('Product added.');
       navigate('/products');
     } catch (error) {
       // The server names the failed rule per field; the picture's message
       // goes under the picture.
-      if (error?.fields?.image) {
-        setImageError(error.fields.image);
+      if (error?.fields?.images) {
+        forgetUploads(selectedImages);
+        setImageError(error.fields.images);
         goToStep(2);
       }
-      toast.error(error?.fields?.image || error?.message || 'The product could not be saved. Try again.');
+      toast.error(error?.fields?.images || error?.message || 'The product could not be saved. Try again.');
+    } finally {
+      setSaving(false);
     }
 };
-
-  // One picture per product (the server keeps one). A photo over the
-  // server's limits is made smaller; what cannot be used gets a message.
-  const handleImageUpload = async (e) => {
-    const input = e.target;
-    const file = input.files?.[0];
-    input.value = ''; // choosing the same file again re-runs the checks
-    if (!file) return;
-    setImageBusy(true);
-    const { dataUrl, problem = '' } = await preparePhoto(file);
-    setImageBusy(false);
-    setImageError(problem);
-    if (dataUrl) setSelectedImages([dataUrl]);
-  };
-
-  const removeImage = (index) => {
-    setSelectedImages(prev => prev.filter((_, i) => i !== index));
-  };
 
   const toggleCustomField = (field) => {
     setCustomFields(prev => ({ ...prev, [field]: !prev[field] }));
@@ -1001,60 +984,17 @@ const AddProduct = () => {
           </div>
 
           <div data-step="2" className={stepClass(currentStep, 2)}>
-            <div className="mb-4">
-              <label htmlFor="productImage" className="block text-sm font-medium text-gray-700 mb-2">
-                Product picture
-              </label>
-              <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-gray-600 rounded-lg cursor-pointer hover:bg-gray-50">
-                <div className="flex flex-col items-center justify-center pt-5 pb-6">
-                  <PlusCircleIcon className="w-8 h-8 text-gray-400" />
-                  <p className="text-sm text-gray-500 mt-2">
-                    <span className="font-semibold">{imageBusy ? 'Preparing the photo…' : selectedImages.length ? 'Choose another picture' : 'Click to choose a picture'}</span>
-                  </p>
-                  <p className="text-xs text-gray-500">{PHOTO_RULES_TEXT}</p>
-                </div>
-                <input
-                  id="productImage"
-                  type="file"
-                  className="sr-only"
-                  accept={IMAGE_ACCEPT}
-                  disabled={imageBusy}
-                  aria-invalid={!!imageError}
-                  aria-describedby={imageError ? 'productImageError' : undefined}
-                  onChange={handleImageUpload}
-                />
-              </label>
-              {imageError && (
-                <p id="productImageError" role="alert" className="mt-2 text-sm text-danger">
-                  {imageError}
-                </p>
-              )}
-            </div>
-            
-            {selectedImages.length > 0 && (
-              <div className="mt-6">
-                <h3 className="text-sm font-medium text-gray-700 mb-3">Selected picture</h3>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-                  {selectedImages.map((img, index) => (
-                    <div key={index} className="relative group">
-                      <img 
-                        src={img} 
-                        alt={`Product preview ${index}`} 
-                        className="w-full h-32 object-cover rounded-lg border border-gray-600"
-                      />
-                      <button 
-                        type="button"
-                        aria-label="Remove picture"
-                        className="absolute top-1 right-1 p-1 bg-red-500 text-white rounded-full"
-                        onClick={() => removeImage(index)}
-                      >
-                        <XMarkIcon className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            <ProductImagesField
+              id="productImage"
+              items={selectedImages}
+              onChange={(items) => {
+                setSelectedImages(items);
+                setImageError('');
+              }}
+              error={imageError}
+              onBusy={setImageBusy}
+              disabled={saving}
+            />
           </div>
 
           <div data-step="3" className={stepClass(currentStep, 3)}>
@@ -1170,7 +1110,7 @@ const AddProduct = () => {
         <FormFooter 
           cancelPath="/products" 
           submitLabel="Add Product" 
-          disabled={imageBusy || !hasPermission('products', 'create')}
+          disabled={imageBusy || saving || !hasPermission('products', 'create')}
           showStepNav
           currentStep={currentStep}
           totalSteps={4}

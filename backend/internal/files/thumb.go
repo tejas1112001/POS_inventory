@@ -12,14 +12,13 @@ import (
 	"strconv"
 	"time"
 
-	"golang.org/x/image/draw"
 	"golang.org/x/sync/singleflight"
 )
 
 // Smaller copies of a picture, for lists and product cards: "?w=480" on a
 // file's URL gives one that fits in 480 x 480 pixels. A copy is made the
 // first time it is asked for and stored beside the original as
-// "<id>-w480"; it is not in the files table (it can always be made again)
+// "<id>-w480" (product pictures: "<id>-w480.webp"); it is not in the files table (it can always be made again)
 // and goes with the shop's folder when the shop is purged.
 
 // thumbSizes are the only sizes there are, so a URL cannot make the server
@@ -48,10 +47,18 @@ func thumbKey(id, tenantID, size string) string {
 	return "tenants/" + tenantID + "/images/" + id + "-w" + size
 }
 
+// thumbExt ends the key of a WebP copy.
+func thumbExt(asWebP bool) string {
+	if asWebP {
+		return ".webp"
+	}
+	return ""
+}
+
 // thumb returns the copy of row that fits in size, making and storing it
 // when there is none yet. ok is false when the original should be sent: it
 // is small already, or no copy can be made.
-func (s *Service) thumb(ctx context.Context, row fileRow, key string, size int) (data []byte, ok bool) {
+func (s *Service) thumb(ctx context.Context, row fileRow, key string, size int, asWebP bool) (data []byte, ok bool) {
 	if max(row.Width, row.Height) <= size && row.Size <= thumbSmallEnough {
 		return nil, false
 	}
@@ -72,7 +79,7 @@ func (s *Service) thumb(ctx context.Context, row fileRow, key string, size int) 
 		if err != nil {
 			return nil, err
 		}
-		b, err := shrink(raw, size)
+		b, err := shrink(raw, size, asWebP)
 		if err != nil {
 			return nil, err
 		}
@@ -99,21 +106,20 @@ func (s *Service) read(ctx context.Context, key string) ([]byte, error) {
 }
 
 // shrink fits a stored picture (validated by ProcessImage) in size x size:
-// JPEG, or PNG when it has transparent parts. It never enlarges, and
+// WebP when asked for, else JPEG, or PNG when it has transparent parts. It never enlarges, and
 // returns raw itself when that is no bigger.
-func shrink(raw []byte, size int) ([]byte, error) {
+func shrink(raw []byte, size int, asWebP bool) ([]byte, error) {
 	src, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return nil, err
 	}
-	w, h := src.Bounds().Dx(), src.Bounds().Dy()
-	if m := max(w, h); m > size {
-		w, h = max(1, w*size/m), max(1, h*size/m)
-	}
-	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
+	dst := fit(src, size)
 	var out bytes.Buffer
-	if dst.Opaque() {
+	if asWebP {
+		var b []byte
+		b, err = encodeWebP(dst, webpThumbQuality)
+		out.Write(b)
+	} else if dst.Opaque() {
 		err = jpeg.Encode(&out, dst, &jpeg.Options{Quality: thumbQuality})
 	} else {
 		err = (&png.Encoder{CompressionLevel: png.BestCompression}).Encode(&out, dst)
@@ -133,6 +139,6 @@ func writeBytes(w http.ResponseWriter, r *http.Request, b []byte) {
 	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
-		_, _ = w.Write(b) //nolint:gosec // G705: a JPEG or PNG made by shrink, with the matching Content-Type
+		_, _ = w.Write(b) //nolint:gosec // G705: a JPEG, PNG or WebP made by shrink, with the matching Content-Type
 	}
 }

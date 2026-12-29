@@ -1,12 +1,14 @@
 // Shared pieces of the checkout screens (old POS and the new checkout):
 // stock helpers, product tiles, category pills and the "Choose option" sheet.
 import { useId, useMemo, useState } from 'react';
-import { Lock, Plus, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Lock, Plus, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AuthImage } from '@/components/shared/auth-image';
 import { ProductImage } from '@/components/shared/product-image';
+import { useSlides } from '@/hooks/useSlides';
 import { formatCurrency } from '@/lib/format';
+import { picturesOf } from '@/lib/productImages';
 import { thumb } from '@/lib/thumb';
 import { cn } from '@/lib/utils';
 import { choose, dimensionsOf, firstSelection, valueLabel, valueState, variantFor } from '@/lib/variantPicker';
@@ -36,7 +38,27 @@ export function CategoryPill({ active, onClick, children }) {
   );
 }
 
-// ProductTile: picture, name (two lines), category, price, stock badge and
+// Picture is one photo in a tile: the whole photo is shown; a blurred copy
+// of it fills the space at its sides.
+function Picture({ name, src }) {
+  return (
+    <>
+      {src && <AuthImage src={thumb(src, 480)} alt="" aria-hidden="true" className="absolute inset-0 -z-10 size-full scale-125 object-cover opacity-90 blur-xl" />}
+      <ProductImage name={name} src={src} className={cn('!h-full !w-full text-lg', src && 'bg-transparent')} rounded="rounded-none" size={0} />
+    </>
+  );
+}
+
+const slideArrow =
+  'pointer-events-auto absolute top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-card/90 text-foreground shadow-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring sm:size-8';
+
+// TileGrid fits as many roomy cards as the space beside the cart allows, and
+// never fewer than two in a row.
+export function TileGrid({ children }) {
+  return <div className="grid grid-cols-[repeat(auto-fill,minmax(min(40%,max(11rem,17%)),1fr))] gap-3 sm:gap-4">{children}</div>;
+}
+
+// ProductTile: picture (a slider when there are several), name (two lines), category, price, stock badge and
 // "N options". Optional: a favourite star and the count already in the cart.
 // sameName: another product has the same name, so the SKU is shown too.
 export function ProductTile({ product, lockedByOther: locked, onPick, inCart = 0, favourite, onToggleFavourite, sameName = false }) {
@@ -44,21 +66,31 @@ export function ProductTile({ product, lockedByOther: locked, onPick, inCart = 0
   const stock = productStock(product);
   const out = stock <= 0;
   const disabled = locked || out;
+  const pictures = picturesOf(product);
+  const several = pictures.length > 1;
+  const { index, show, load, swipe, swiped } = useSlides(pictures.length);
   return (
-    <div className="relative">
+    // A swipe may start on an arrow, so the whole tile listens.
+    <div className={cn('@container relative', several && 'touch-pan-y')} {...(several ? swipe : {})}>
       <button
         type="button"
-        onClick={() => !disabled && onPick(product)}
+        onClick={() => !swiped() && !disabled && onPick(product)}
         disabled={disabled}
-        className="group flex h-full w-full flex-col overflow-hidden rounded-xl border bg-card text-left shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-primary/50 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-55"
+        className="group flex h-full w-full flex-col overflow-hidden rounded-2xl border bg-card text-left shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-primary/50 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-55"
       >
-        {/* One picture shape for every card, so rows line up. The whole photo
-            is shown; a blurred copy of it fills the space at its sides. */}
-        <div className="relative isolate aspect-square w-full shrink-0 overflow-hidden border-b bg-white">
-          {product.image && (
-            <AuthImage src={thumb(product.image, 480)} alt="" aria-hidden="true" className="absolute inset-0 -z-10 size-full scale-125 object-cover opacity-90 blur-xl" />
+        {/* One picture shape for every card, so rows line up. */}
+        <div className="relative isolate aspect-square w-full @[11rem]:aspect-[5/4] shrink-0 overflow-hidden border-b bg-white">
+          {several ? (
+            <div className="flex size-full transition-transform duration-200 motion-reduce:transition-none" style={{ transform: `translateX(-${index * 100}%)` }}>
+              {pictures.map((src, i) => (
+                <div key={src} aria-hidden={i !== index} className="relative isolate size-full shrink-0 overflow-hidden">
+                  {load(i) && <Picture name={product.name} src={src} />}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <Picture name={product.name} src={product.image} />
           )}
-          <ProductImage name={product.name} src={product.image} className={cn('!h-full !w-full text-lg', product.image && 'bg-transparent')} rounded="rounded-none" size={0} />
           {variants.length > 1 && (
             <span className="absolute top-1.5 left-1.5 rounded-md bg-card px-1.5 py-0.5 text-[11px] font-semibold text-foreground shadow-xs">
               {variants.length} options
@@ -77,26 +109,42 @@ export function ProductTile({ product, lockedByOther: locked, onPick, inCart = 0
             </span>
           )}
         </div>
-        <div className="flex flex-1 flex-col gap-0.5 p-3">
-          <p className="line-clamp-2 text-sm leading-tight font-semibold text-navy">{product.name}</p>
+        <div className="flex flex-1 flex-col gap-1 p-3 @[11rem]:p-3.5 @[13rem]:p-4">
+          <p className="line-clamp-2 text-sm leading-snug font-semibold break-words text-navy @[11rem]:text-[15px]">{product.name}</p>
           {(product.category || (sameName && variants[0]?.sku)) && (
             <p className="truncate text-xs text-muted-foreground">{[product.category, sameName && variants[0]?.sku].filter(Boolean).join(' · ')}</p>
           )}
-          <div className="mt-auto flex items-end justify-between gap-1 pt-1.5">
+          <div className="mt-auto flex items-end justify-between gap-2 pt-2">
             <span className="min-w-0">
-              <span className="block text-base font-bold tabular-nums text-foreground">{formatCurrency(product.price)}</span>
-              <span className="flex h-5 items-center">
-                {stock > LOW ? <span className="text-[11px] font-semibold text-success">In stock</span> : <StockBadge qty={stock} />}
+              <span className="block text-[15px] font-bold tabular-nums text-foreground @[11rem]:text-base @[13rem]:text-lg">{formatCurrency(product.price)}</span>
+              <span className="mt-0.5 flex h-5 items-center">
+                {stock > LOW ? <span className="text-xs font-semibold text-success">In stock</span> : <StockBadge qty={stock} />}
               </span>
             </span>
             {!disabled && (
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary bg-primary-gradient text-primary-foreground shadow-xs transition-transform duration-150 group-hover:scale-105" aria-hidden="true">
-                <Plus className="size-4" strokeWidth={2.6} />
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary @[11rem]:size-9 bg-primary-gradient text-primary-foreground shadow-xs transition-transform duration-150 group-hover:scale-105" aria-hidden="true">
+                <Plus className="size-4 @[11rem]:size-5" strokeWidth={2.4} />
               </span>
             )}
           </div>
         </div>
       </button>
+      {/* Beside the tile's button, not in it: these never add to the cart. */}
+      {several && !locked && (
+        <div className="pointer-events-none absolute inset-x-0 top-0 aspect-square @[11rem]:aspect-[5/4]">
+          <button type="button" className={cn(slideArrow, 'left-1')} onClick={() => show(index - 1)} aria-label={`Previous picture of ${product.name}`}>
+            <ChevronLeft className="size-4" aria-hidden="true" />
+          </button>
+          <button type="button" className={cn(slideArrow, 'right-1')} onClick={() => show(index + 1)} aria-label={`Next picture of ${product.name}`}>
+            <ChevronRight className="size-4" aria-hidden="true" />
+          </button>
+          <span className="absolute bottom-2 left-2 flex gap-1 rounded-full bg-card/85 px-1.5 py-1" aria-hidden="true">
+            {pictures.map((src, i) => (
+              <span key={src} className={cn('size-1.5 rounded-full', i === index ? 'bg-primary' : 'bg-muted-foreground/40')} />
+            ))}
+          </span>
+        </div>
+      )}
       {onToggleFavourite && (
         <button
           type="button"

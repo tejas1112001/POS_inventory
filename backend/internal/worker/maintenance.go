@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tejas1112001/POS_inventory/backend/internal/audit"
+	"github.com/tejas1112001/POS_inventory/backend/internal/files"
 	"github.com/tejas1112001/POS_inventory/backend/internal/inventory"
 	"github.com/tejas1112001/POS_inventory/backend/internal/obs"
 	"github.com/tejas1112001/POS_inventory/backend/internal/tenancy"
@@ -135,6 +136,18 @@ func (m *Maintenance) CleanupIdempotencyKeys(ctx context.Context) (int64, error)
 			return err
 		})
 		return n, err
+	})
+}
+
+// UnusedUploadAge is how long an uploaded product picture may wait for its
+// product to be saved.
+const UnusedUploadAge = 24 * time.Hour
+
+// SweepUploads removes product pictures uploaded but never saved with a
+// product, so they stop counting against the shop's storage.
+func (m *Maintenance) SweepUploads(ctx context.Context, fs *files.Service) (int64, error) {
+	return m.eachTenant(ctx, JobUnusedUploads, func(ctx context.Context, t tenancy.Tenant) (int64, error) {
+		return fs.SweepUnattached(ctx, t, time.Now().Add(-UnusedUploadAge))
 	})
 }
 

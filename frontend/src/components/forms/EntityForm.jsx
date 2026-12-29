@@ -134,12 +134,13 @@ export default function EntityForm({
             );
           }
 
-          // A custom field draws itself: render({ value, onChange, values }).
+          // A custom field draws itself: render({ value, onChange, values,
+          // setBusy }). Saving waits while it is busy.
           if (field.type === 'custom') {
             return (
               <div key={field.name} className={field.fullWidth ? 'md:col-span-2' : ''}>
-                <span className="block text-sm font-medium text-gray-700 mb-1">{label}</span>
-                {field.render({ value: formData[field.name], onChange: (v) => handleChange(field.name, v), values: formData })}
+                {!field.ownLabel && <span className="block text-sm font-medium text-gray-700 mb-1">{label}</span>}
+                {field.render({ value: formData[field.name], onChange: (v) => handleChange(field.name, v), values: formData, setBusy: (b) => setPreparing(b ? field.name : '') })}
               </div>
             );
           }

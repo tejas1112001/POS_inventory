@@ -1,6 +1,7 @@
 package files
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -144,6 +145,7 @@ type Change struct {
 	stored   *Stored    // new upload from a data URI
 	attach   *uuid.UUID // existing unattached upload (POST /api/files)
 	purpose  string
+	field    string // named in errors; "image" when empty
 	svc      *Service
 	tenantID string
 	released int64 // bytes freed by replacing the old file
@@ -169,11 +171,11 @@ func (s *Service) Prepare(ctx context.Context, t tenancy.Tenant, field string, v
 	case current != nil && sameFile(*v, *current):
 		c.keep = true
 	case strings.HasPrefix(*v, "data:"):
-		raw, err := ParseDataURI(*v)
+		raw, err := ParseDataURI(*v, purpose)
 		if err != nil {
 			return nil, apperr.Validation(map[string]string{field: ImageMessage(err)})
 		}
-		img, err := ProcessImage(raw)
+		img, err := ProcessImage(raw, purpose)
 		if err != nil {
 			return nil, apperr.Validation(map[string]string{field: ImageMessage(err)})
 		}
@@ -225,30 +227,43 @@ func (c *Change) Apply(ctx context.Context, tx tenancy.TenantTx, current *uuid.U
 		next = &c.stored.ID
 	case c.attach != nil:
 		// The upload must exist, match the purpose, and be unused.
-		var ok bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM files WHERE id = $1 AND purpose = $2 AND deleted_at IS NULL)`,
-			*c.attach, c.purpose).Scan(&ok); err != nil {
-			return nil, err
+		// The lock keeps it from being swept or attached elsewhere meanwhile.
+		var id uuid.UUID
+		field := cmp.Or(c.field, "image")
+		err := tx.QueryRow(ctx, `SELECT id FROM files WHERE id = $1 AND purpose = $2 AND deleted_at IS NULL FOR UPDATE`,
+			*c.attach, c.purpose).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, apperr.Validation(map[string]string{field: "unknown file"})
 		}
-		if !ok {
-			return nil, apperr.Validation(map[string]string{"image": "unknown file"})
+		if err != nil {
+			return nil, err
 		}
 		if used, err := fileInUse(ctx, tx, *c.attach); err != nil {
 			return nil, err
 		} else if used {
-			return nil, apperr.Validation(map[string]string{"image": "file is already in use"})
+			return nil, apperr.Validation(map[string]string{field: "file is already in use"})
 		}
 		next = c.attach
 	}
 	if current != nil && (next == nil || *next != *current) {
-		var size int64
-		err := tx.QueryRow(ctx, `UPDATE files SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING size_bytes`, *current).Scan(&size)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		size, err := release(ctx, tx, *current)
+		if err != nil {
 			return nil, err
 		}
 		c.released = size
 	}
 	return next, nil
+}
+
+// release soft-deletes a file no longer used and returns its size (0 when
+// it was deleted already).
+func release(ctx context.Context, tx tenancy.TenantTx, id uuid.UUID) (int64, error) {
+	var size int64
+	err := tx.QueryRow(ctx, `UPDATE files SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING size_bytes`, id).Scan(&size)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return size, err
 }
 
 func fileInUse(ctx context.Context, tx tenancy.TenantTx, id uuid.UUID) (bool, error) {
@@ -259,7 +274,8 @@ func fileInUse(ctx context.Context, tx tenancy.TenantTx, id uuid.UUID) (bool, er
 		OR EXISTS (SELECT 1 FROM customers WHERE image_file_id = $1)
 		OR EXISTS (SELECT 1 FROM stores WHERE logo_file_id = $1 OR banner_file_id = $1)
 		OR EXISTS (SELECT 1 FROM settings WHERE logo_file_id = $1)
-		OR EXISTS (SELECT 1 FROM products WHERE image_file_id = $1)`, id).Scan(&used)
+		OR EXISTS (SELECT 1 FROM products WHERE image_file_id = $1)
+		OR EXISTS (SELECT 1 FROM product_images WHERE file_id = $1)`, id).Scan(&used)
 	return used, err
 }
 
@@ -327,10 +343,17 @@ func publiclyVisible(ctx context.Context, tx tenancy.TenantTx, id uuid.UUID, pur
 			SELECT 1 FROM products p
 			JOIN store_products sp ON sp.product_id = p.id AND sp.is_published
 			JOIN stores s ON s.id = sp.store_id AND s.deleted_at IS NULL
-			WHERE p.image_file_id = $1 AND p.deleted_at IS NULL)`, id).Scan(&ok)
+			WHERE p.deleted_at IS NULL AND (p.image_file_id = $1
+				OR p.id = (SELECT i.product_id FROM product_images i WHERE i.file_id = $1)))`, id).Scan(&ok)
 	}
 	return ok, err
 }
+
+// publicCache: a file's address always gives the same picture (a new one
+// gets a new address), so browsers keep it for a week. A CDN in front
+// (s-maxage) asks again after an hour, so a picture that is unpublished or
+// deleted goes away everywhere.
+const publicCache = "public, max-age=604800, s-maxage=3600"
 
 // ServePublic handles GET /files/t/{id} on a tenant host.
 func (s *Service) ServePublic(w http.ResponseWriter, r *http.Request, rawID string) {
@@ -364,7 +387,7 @@ func (s *Service) ServePublic(w http.ResponseWriter, r *http.Request, rawID stri
 		writeNotFound(w, r)
 		return
 	}
-	s.stream(w, r, thumbRef{tenantID: t.ID, id: id.String()}, row, "public, max-age=3600")
+	s.stream(w, r, thumbRef{tenantID: t.ID, id: id.String()}, row, publicCache)
 }
 
 // ServeAuthed handles GET /api/files/{id}; perms are the caller's.
@@ -395,8 +418,10 @@ func (s *Service) stream(w http.ResponseWriter, r *http.Request, ref thumbRef, r
 	want := r.URL.Query().Get("w")
 	size, small := thumbSizes[want]
 	etag := `"` + hex.EncodeToString(row.SHA[:12]) + `"`
+	// Product pictures get WebP copies, also those stored before as JPEG or PNG.
+	asWebP := row.Purpose == PurposeProductImage
 	if small {
-		etag = `"` + hex.EncodeToString(row.SHA[:12]) + "-w" + want + `"`
+		etag = `"` + hex.EncodeToString(row.SHA[:12]) + "-w" + want + thumbExt(asWebP) + `"`
 	}
 	h := w.Header()
 	h.Set("ETag", etag)
@@ -409,7 +434,7 @@ func (s *Service) stream(w http.ResponseWriter, r *http.Request, ref thumbRef, r
 		return
 	}
 	if small {
-		if b, ok := s.thumb(r.Context(), row, thumbKey(ref.id, ref.tenantID, want), size); ok {
+		if b, ok := s.thumb(r.Context(), row, thumbKey(ref.id, ref.tenantID, want)+thumbExt(asWebP), size, asWebP); ok {
 			writeBytes(w, r, b)
 			return
 		}
@@ -443,7 +468,7 @@ func (s *Service) Upload(ctx context.Context, t tenancy.Tenant, purpose string, 
 	if _, ok := UploadPermissions[purpose]; !ok {
 		return uuid.Nil, apperr.Validation(map[string]string{"purpose": "unknown purpose"})
 	}
-	img, err := ProcessImage(raw)
+	img, err := ProcessImage(raw, purpose)
 	if err != nil {
 		return uuid.Nil, apperr.Validation(map[string]string{"file": ImageMessage(err)})
 	}

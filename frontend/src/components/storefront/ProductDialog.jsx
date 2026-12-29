@@ -5,7 +5,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui
 import { optionLabel, optionText } from '@/lib/storefront';
 import { choose, dimensionsOf, firstSelection, valueState, variantFor } from '@/lib/variantPicker';
 import { cn } from '@/lib/utils';
-import ProductImage from './ProductImage';
+import ProductGallery from './ProductGallery';
 import StockBadge from './StockBadge';
 import { mapsHref, telHref } from './links';
 
@@ -50,9 +50,7 @@ function Details({ product }) {
 
   return (
     <div className="grid md:min-h-[28rem] md:grid-cols-2">
-      <div className="relative aspect-[16/10] overflow-hidden md:aspect-auto">
-        <ProductImage product={product} large className="absolute inset-0" />
-      </div>
+      <ProductGallery product={product} />
 
       <div className="flex min-w-0 flex-col gap-5 p-5 sm:p-6 md:p-8">
         <div className="md:pr-10">

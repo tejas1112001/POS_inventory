@@ -36,7 +36,7 @@ func dataURI(mime string, b []byte) string {
 const webp1x1 = "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA="
 
 func TestProcessImageAccepts(t *testing.T) {
-	img, err := ProcessImage(pngBytes(t, 32, 16))
+	img, err := ProcessImage(pngBytes(t, 32, 16), PurposeCategoryImage)
 	require.NoError(t, err)
 	require.Equal(t, "image/png", img.ContentType)
 	require.Equal(t, 32, img.Width)
@@ -44,14 +44,14 @@ func TestProcessImageAccepts(t *testing.T) {
 
 	var jb bytes.Buffer
 	require.NoError(t, jpeg.Encode(&jb, image.NewRGBA(image.Rect(0, 0, 8, 8)), nil))
-	img, err = ProcessImage(jb.Bytes())
+	img, err = ProcessImage(jb.Bytes(), PurposeCategoryImage)
 	require.NoError(t, err)
 	require.Equal(t, "image/jpeg", img.ContentType)
 	require.Equal(t, "jpg", img.Ext)
 
 	wb, err := base64.StdEncoding.DecodeString(webp1x1)
 	require.NoError(t, err)
-	img, err = ProcessImage(wb)
+	img, err = ProcessImage(wb, PurposeCategoryImage)
 	require.NoError(t, err)
 	require.Equal(t, "image/png", img.ContentType, "WebP is re-encoded as PNG")
 }
@@ -69,7 +69,7 @@ func TestProcessImageRejects(t *testing.T) {
 		"too large": bytes.Repeat([]byte{0}, MaxImageBytes+1),
 	}
 	for name, b := range cases {
-		_, err := ProcessImage(b)
+		_, err := ProcessImage(b, PurposeCategoryImage)
 		require.ErrorIs(t, err, ErrBadImage, name)
 	}
 	// Each failed rule has its own message.
@@ -79,7 +79,7 @@ func TestProcessImageRejects(t *testing.T) {
 		ErrImageDims:       pngBytes(t, MaxImageSide+1, 1),
 		ErrImageUnreadable: pngBytes(t, 10, 10)[:40],
 	} {
-		_, err := ProcessImage(b)
+		_, err := ProcessImage(b, PurposeCategoryImage)
 		require.Equal(t, want, err)
 		require.Equal(t, want.Error(), ImageMessage(err))
 	}
@@ -88,18 +88,18 @@ func TestProcessImageRejects(t *testing.T) {
 
 func TestReencodeStripsTrailingData(t *testing.T) {
 	polyglot := append(pngBytes(t, 4, 4), []byte("<script>alert(1)</script>")...)
-	img, err := ProcessImage(polyglot)
+	img, err := ProcessImage(polyglot, PurposeCategoryImage)
 	require.NoError(t, err)
 	require.NotContains(t, string(img.Data), "<script>")
 }
 
 func TestParseDataURI(t *testing.T) {
 	p := pngBytes(t, 2, 2)
-	b, err := ParseDataURI(dataURI("image/png", p))
+	b, err := ParseDataURI(dataURI("image/png", p), PurposeCategoryImage)
 	require.NoError(t, err)
 	require.Equal(t, p, b)
 	for _, bad := range []string{"", "http://x/y.png", "data:image/png,rawnotbase64", "data:image/png;base64,***"} {
-		_, err := ParseDataURI(bad)
+		_, err := ParseDataURI(bad, PurposeCategoryImage)
 		require.ErrorIs(t, err, ErrBadImage, bad)
 	}
 }
@@ -183,4 +183,80 @@ func TestFSDeletePrefix(t *testing.T) {
 		_, err = s.DeletePrefix(ctx, bad)
 		require.Error(t, err, bad)
 	}
+}
+
+// Product pictures: up to 3 MB, stored as WebP of at most productSide.
+func TestProcessProductImage(t *testing.T) {
+	noisy := encodePNG(t, photo(900, 700, 255)) // over 1 MB
+	var jb bytes.Buffer
+	require.NoError(t, jpeg.Encode(&jb, photo(3000, 1500, 255), nil))
+	wb, err := base64.StdEncoding.DecodeString(webp1x1)
+	require.NoError(t, err)
+	for name, c := range map[string]struct {
+		raw  []byte
+		w, h int
+	}{"png": {noisy, 900, 700}, "large jpeg": {jb.Bytes(), 2048, 1024}, "webp": {wb, 1, 1}} {
+		img, err := ProcessImage(c.raw, PurposeProductImage)
+		require.NoError(t, err, name)
+		require.Equal(t, "image/webp", img.ContentType, name)
+		require.Equal(t, "webp", img.Ext, name)
+		require.Equal(t, []int{c.w, c.h}, []int{img.Width, img.Height}, name)
+		cfg, kind, err := image.DecodeConfig(bytes.NewReader(img.Data))
+		require.NoError(t, err, name)
+		require.Equal(t, "webp", kind, name)
+		require.Equal(t, c.w, cfg.Width, name)
+	}
+	img, err := ProcessImage(noisy, PurposeProductImage)
+	require.NoError(t, err)
+	require.Less(t, len(img.Data), len(noisy)/2, "compressed")
+
+	// It still looks the same: a smooth picture comes back close.
+	src := image.NewNRGBA(image.Rect(0, 0, 256, 256))
+	for y := range 256 {
+		for x := range 256 {
+			src.Set(x, y, color.NRGBA{R: uint8(x), G: uint8(y), B: 120, A: 255})
+		}
+	}
+	img, err = ProcessImage(encodePNG(t, src), PurposeProductImage)
+	require.NoError(t, err)
+	back, _, err := image.Decode(bytes.NewReader(img.Data))
+	require.NoError(t, err)
+	var sum int
+	for y := range 256 {
+		for x := range 256 {
+			a, b := src.NRGBAAt(x, y), color.NRGBAModel.Convert(back.At(x, y)).(color.NRGBA)
+			for _, d := range []int{int(a.R) - int(b.R), int(a.G) - int(b.G), int(a.B) - int(b.B)} {
+				sum += max(d, -d)
+			}
+		}
+	}
+	require.Less(t, float64(sum)/(256*256*3), 4.0, "mean difference per colour of 255")
+
+	// Transparent parts stay transparent.
+	clear := image.NewNRGBA(image.Rect(0, 0, 640, 640))
+	for y := range 320 {
+		for x := range 640 {
+			clear.Set(x, y, color.NRGBA{R: 200, A: 255})
+		}
+	}
+	img, err = ProcessImage(encodePNG(t, clear), PurposeProductImage)
+	require.NoError(t, err)
+	back, _, err = image.Decode(bytes.NewReader(img.Data))
+	require.NoError(t, err)
+	_, _, _, top := back.At(10, 5).RGBA()
+	_, _, _, bottom := back.At(10, 600).RGBA()
+	require.EqualValues(t, 0xffff, top)
+	require.Zero(t, bottom)
+	require.Less(t, len(img.Data), 10_000, "transparency is compressed too")
+
+	// The limits: 3 MB here, 2 MB elsewhere.
+	big := bytes.Repeat([]byte{0}, MaxProductImageBytes+1)
+	_, err = ProcessImage(big, PurposeProductImage)
+	require.Equal(t, ErrProductImageSize, err)
+	_, err = ParseDataURI(dataURI("image/png", bytes.Repeat([]byte{0}, MaxProductImageBytes+10)), PurposeProductImage)
+	require.Equal(t, ErrProductImageSize, err)
+	_, err = ProcessImage(big[:MaxImageBytes+1], PurposeProductImage)
+	require.Equal(t, ErrImageType, err, "size is fine for a product")
+	_, err = ProcessImage(big[:MaxImageBytes+1], PurposeBrandImage)
+	require.Equal(t, ErrImageSize, err)
 }

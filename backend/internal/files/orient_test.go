@@ -50,7 +50,7 @@ func TestProcessImageTurnsPhonePhotos(t *testing.T) {
 		var b bytes.Buffer
 		require.NoError(t, jpeg.Encode(&b, src, &jpeg.Options{Quality: 95}))
 		for mark, order := range map[string]binary.AppendByteOrder{"II": binary.LittleEndian, "MM": binary.BigEndian} {
-			got, err := ProcessImage(withOrientation(b.Bytes(), o, order, mark))
+			got, err := ProcessImage(withOrientation(b.Bytes(), o, order, mark), PurposeCategoryImage)
 			require.NoError(t, err)
 			require.Equal(t, []int{64, 32}, []int{got.Width, got.Height}, "orientation %d", o)
 			out, err := jpeg.Decode(bytes.NewReader(got.Data))

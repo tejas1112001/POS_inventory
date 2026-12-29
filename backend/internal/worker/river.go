@@ -16,6 +16,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/tejas1112001/POS_inventory/backend/internal/billing"
+	"github.com/tejas1112001/POS_inventory/backend/internal/files"
 	"github.com/tejas1112001/POS_inventory/backend/internal/partners"
 	"github.com/tejas1112001/POS_inventory/backend/internal/receipts"
 	"github.com/tejas1112001/POS_inventory/backend/internal/tenancy"
@@ -131,6 +132,7 @@ const (
 	JobMailSweep          = "mail_sweep"
 	JobPOSLockSweep       = "pos_lock_sweep"
 	JobIdempotencyCleanup = "idempotency_cleanup"
+	JobUnusedUploads      = "unused_uploads"
 	JobLedgerReconcile    = "ledger_reconcile"
 	JobBillingLifecycle   = "billing_lifecycle"
 	JobBillingReminders   = "billing_reminders"
@@ -255,6 +257,14 @@ func (k *maintenanceWorker) Work(ctx context.Context, job *river.Job[maintenance
 		if n, err = m.CleanupIdempotencyKeys(ctx); n > 0 {
 			k.w.cfg.Log.InfoContext(ctx, "old idempotency keys removed", slog.Int64("rows", n))
 		}
+	case JobUnusedUploads:
+		if k.w.cfg.Files == nil {
+			return nil
+		}
+		var n int64
+		if n, err = m.SweepUploads(ctx, k.w.cfg.Files); n > 0 {
+			k.w.cfg.Log.InfoContext(ctx, "unused product pictures removed", slog.Int64("files", n))
+		}
 	case JobLedgerReconcile:
 		var n int
 		if n, err = k.w.QueueReconciles(ctx); n > 0 {
@@ -364,7 +374,9 @@ type Config struct {
 	Registry *tenancy.Registry
 	Receipts *receipts.Service
 	Mail     MailConfig
-	Log      *slog.Logger
+	// Files removes uploads never saved with a product; nil: off.
+	Files *files.Service
+	Log   *slog.Logger
 	// RunJobs is false for POSD_MODE=api: the client only inserts jobs.
 	RunJobs bool
 	// SweepInterval is the mail safety-net sweep (default 1 minute).
@@ -442,6 +454,7 @@ func New(cfg Config) (*Worker, error) {
 			periodic(JobMailSweep, river.PeriodicInterval(cfg.SweepInterval), true),
 			periodic(JobPOSLockSweep, river.PeriodicInterval(5*time.Minute), false),
 			periodic(JobIdempotencyCleanup, river.PeriodicInterval(time.Hour), true),
+			periodic(JobUnusedUploads, river.PeriodicInterval(6*time.Hour), false),
 			periodic(JobUsageSnapshot, river.PeriodicInterval(15*time.Minute), true),
 			periodic(JobLedgerReconcile, dailyAt{hour: 21, minute: 0}, false), // 02:30 in India
 			periodic(JobBillingLifecycle, river.PeriodicInterval(time.Hour), true),

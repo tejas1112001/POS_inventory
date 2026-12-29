@@ -147,9 +147,12 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 // half its CPU encoding the full product record; the lock endpoint still
 // returns the full record, which is a superset.
 type posProduct struct {
-	ID              int64            `json:"id"`
-	Name            string           `json:"name"`
-	Image           *string          `json:"image"`
+	ID    int64   `json:"id"`
+	Name  string  `json:"name"`
+	Image *string `json:"image"`
+	// Images lists every picture, only when there are several (the checkout
+	// shows a slider then).
+	Images          []string         `json:"images,omitempty"`
 	Category        string           `json:"category"`
 	Price           decimal.Decimal  `json:"price"`
 	Qty             qty.Q            `json:"qty"`
@@ -253,6 +256,9 @@ func slimPOS(list []ProductJSON, defs map[string]dimDef) []posProduct {
 		}
 		out[i] = posProduct{ID: p.ID, Name: p.Name, Image: p.Image, Category: p.Category, Price: p.Price, Qty: p.Qty, AllowFraction: p.AllowFraction, Units: saleUnits(p.Units),
 			Tax: p.Tax, TaxType: p.TaxType, IsLocked: p.IsLocked, LockedAt: p.LockedAt, LockedBy: p.LockedBy, ProductVariants: vs}
+		if len(p.Images) > 1 {
+			out[i].Images = p.Images
+		}
 		for _, k := range p.VariantDims {
 			d := posDim{Key: k, Label: defs[k].label, Choices: defs[k].choices}
 			if d.Label == "" {
@@ -373,7 +379,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	ch, err := a.d.Files.Prepare(r.Context(), tenant(r), "image", in.Image, nil, files.PurposeProductImage)
+	pics, err := a.preparePictures(r.Context(), tenant(r), in, nil)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -390,15 +396,16 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		if err := checkDates(r.Context(), tx, c, 0); err != nil {
 			return err
 		}
-		var img *uuid.UUID
-		if !ch.Keep() {
-			var err error
-			if img, err = ch.Apply(r.Context(), tx, nil, uid); err != nil {
-				return err
-			}
+		imgs, err := pics.apply(r.Context(), tx, nil, uid)
+		if err != nil {
+			return err
 		}
+		img, others := split(imgs)
 		id, err := createProduct(r.Context(), tx, c, img, uid)
 		if err != nil {
+			return err
+		}
+		if err := setOtherImages(r.Context(), tx, id, others); err != nil {
 			return err
 		}
 		if in.GenerateBarcode {
@@ -418,7 +425,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		out, _, err = loadOne(r.Context(), tx, id, loadOpts{})
 		return err
 	})
-	ch.Done(r.Context(), err)
+	pics.done(r.Context(), err)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -446,9 +453,15 @@ func (a *API) update(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	var before *uuid.UUID
+	var before []uuid.UUID
 	if err := a.ro(r.Context(), tenant(r), func(tx tenancy.TenantTx) error {
-		return tx.QueryRow(r.Context(), `SELECT image_file_id FROM products WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&before)
+		var main *uuid.UUID
+		err := tx.QueryRow(r.Context(), `SELECT image_file_id FROM products WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&main)
+		if err != nil {
+			return err
+		}
+		before, err = imageIDs(r.Context(), tx, id, main)
+		return err
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			err = apperr.NotFound()
@@ -456,7 +469,7 @@ func (a *API) update(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	ch, err := a.d.Files.Prepare(r.Context(), tenant(r), "image", in.Image, before, files.PurposeProductImage)
+	pics, err := a.preparePictures(r.Context(), tenant(r), in, before)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -470,19 +483,24 @@ func (a *API) update(w http.ResponseWriter, r *http.Request) {
 		if err := checkDates(r.Context(), tx, c, id); err != nil {
 			return err
 		}
-		var cur *uuid.UUID
-		if err := tx.QueryRow(r.Context(), `SELECT image_file_id FROM products WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, id).Scan(&cur); err != nil {
+		var main *uuid.UUID
+		if err := tx.QueryRow(r.Context(), `SELECT image_file_id FROM products WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, id).Scan(&main); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return apperr.NotFound()
 			}
 			return err
 		}
-		img := cur
-		if !ch.Keep() {
-			var err error
-			if img, err = ch.Apply(r.Context(), tx, cur, uid); err != nil {
-				return err
-			}
+		cur, err := imageIDs(r.Context(), tx, id, main)
+		if err != nil {
+			return err
+		}
+		imgs, err := pics.apply(r.Context(), tx, cur, uid)
+		if err != nil {
+			return err
+		}
+		img, others := split(imgs)
+		if err := setOtherImages(r.Context(), tx, id, others); err != nil {
+			return err
 		}
 		if err := updateProduct(r.Context(), tx, id, c, img, uid); err != nil {
 			return err
@@ -496,11 +514,10 @@ func (a *API) update(w http.ResponseWriter, r *http.Request) {
 		if err := unitsFor(r.Context(), tx, id, in.Units); err != nil {
 			return err
 		}
-		var err error
 		out, _, err = loadOne(r.Context(), tx, id, loadOpts{})
 		return err
 	})
-	ch.Done(r.Context(), err)
+	pics.done(r.Context(), err)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return

@@ -9,7 +9,9 @@ import { dateProblems } from '../../lib/productDates';
 import { mrpBody, mrpPackBody, mrpWarning } from '../../lib/mrp';
 import EntityForm from './EntityForm';
 import ProductUnitsEditor from './ProductUnitsEditor';
-import { imageChange } from '../../lib/productPayload';
+import { forgetUploads, fromServer, picturesOf, sameList } from '../../lib/productImages';
+import { uploadProductPictures } from '../../services/productImages';
+import ProductImagesField from '../products/ProductImagesField';
 import { unitRowsFromProduct, unitsPayload, unitsProblem } from '../../lib/productUnits';
 import { fmtQty } from '../../lib/qty';
 import { alertOnlyInventories, attrColumns, rowsFromProduct, rowsProblems, variantsPayload } from '../../lib/variantRows';
@@ -164,7 +166,7 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
       discountValue: product?.discountValue ?? '',
       barcodeSymbology: product?.barcodeSymbology || '',
       manufacturer: product?.manufacturer || '',
-      image: product?.image || '',
+      images: fromServer(picturesOf(product)),
       sku: primaryVariant?.sku || '',
       itemBarcode: primaryVariant?.itemBarcode || '',
       price: primaryVariant?.price ?? '',
@@ -335,10 +337,12 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
         options: [NOT_SET, 'Code 128', 'Code 39', 'UPC-A'],
       },
       {
-        name: 'image',
-        label: 'Product image',
-        type: 'image',
+        name: 'images',
+        label: 'Product pictures',
+        type: 'custom',
+        ownLabel: true,
         fullWidth: true,
+        render: ({ value, onChange, setBusy }) => <ProductImagesField id="ef-images" items={value} onChange={onChange} onBusy={setBusy} />,
       },
     ];
 
@@ -541,7 +545,8 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
       manufacturer: String(values.manufacturer || '').trim(),
       barcodeSymbology: values.barcodeSymbology || product.barcodeSymbology || null,
       sellingType: values.sellingType || null,
-      image: imageChange(values.image, product.image),
+      // Left out when nothing changed: the server keeps the pictures.
+      images: sameList(values.images, picturesOf(product)) ? undefined : await uploadProductPictures(values.images),
       supplierId: values.supplierId || null,
       slug: values.slug || null,
       allowFraction: values.allowFraction === 'true',
@@ -556,6 +561,10 @@ export default function EditProductForm({ product, onSaved, onCancel }) {
     try {
       return await api.put(`/api/products/${product.id}`, payload);
     } catch (err) {
+      if (err?.fields?.images) {
+        forgetUploads(values.images);
+        throw new Error(err.fields.images);
+      }
       if (!isSingle) setServerErrs(serverRowErrors(err?.fields, rows, columns));
       throw err;
     }

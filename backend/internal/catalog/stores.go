@@ -676,7 +676,7 @@ func (a *API) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = f.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(f, files.MaxImageBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(f, int64(files.MaxBytes(purpose))+1))
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return

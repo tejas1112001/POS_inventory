@@ -434,6 +434,7 @@ func (a *App) newWorker(cfg *config.Config, log *slog.Logger, env *secrets.Envel
 	w, err := worker.New(worker.Config{
 		Billing: &jobsBilling, Exporter: exporter, Purger: purger, Partners: jobsPartners,
 		Pool: a.jobsPool, Registry: a.registry, Receipts: rcpt, Log: log,
+		Files:   files.NewService(storage, jobs, plans.NewService(jobs), log),
 		RunJobs: cfg.Mode != "api", SweepInterval: a.opts.sweepInterval,
 		Mail: worker.MailConfig{
 			Jobs: jobs, Registry: a.registry, Envelope: env, Receipts: rcpt, Plans: plans.NewService(jobs),

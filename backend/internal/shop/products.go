@@ -35,6 +35,7 @@ type Product struct {
 	Name        string    `json:"name"`
 	Description string    `json:"description"`
 	Image       string    `json:"image"`
+	Images      []string  `json:"images"` // every picture in order; image is the first
 	Slug        string    `json:"slug"`
 	ProductType string    `json:"productType"`
 	Category    string    `json:"category"`
@@ -81,6 +82,7 @@ const (
 		LEFT JOIN brands b ON b.id = p.brand_id AND b.deleted_at IS NULL
 		LEFT JOIN units u ON u.id = p.unit_id AND u.deleted_at IS NULL
 		WHERE p.id = ANY($2) AND p.deleted_at IS NULL AND p.status = 'Active'`
+	qImages   = `SELECT product_id, file_id FROM product_images WHERE product_id = ANY($1) ORDER BY product_id, position`
 	qVariants = `SELECT v.id, v.product_id, v.sku::text, v.attributes, coalesce(i.qty, 0) > 0
 		FROM product_variants v LEFT JOIN inventories i ON i.variant_id = v.id AND i.store_id = $1
 		WHERE v.product_id = ANY($2) AND v.deleted_at IS NULL ORDER BY v.product_id, v.id`
@@ -98,15 +100,36 @@ func load(ctx context.Context, tx tenancy.TenantTx, storeID int64, ids []int64) 
 		return nil, err
 	}
 	for rows.Next() {
-		p := &Product{IsPublished: true, Variants: []Variant{}}
+		p := &Product{IsPublished: true, Images: []string{}, Variants: []Variant{}}
 		var img *uuid.UUID
 		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &img, &p.Slug, &p.ProductType, &p.Category, &p.CategoryID,
 			&p.Brand, &p.BrandID, &p.Unit, &p.Warranties, &p.IsFeatured); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		p.Image = publicURL(img, files.PurposeProductImage)
+		if p.Image = publicURL(img, files.PurposeProductImage); p.Image != "" {
+			p.Images = append(p.Images, p.Image)
+		}
 		byID[p.ID] = p
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err = tx.Query(ctx, qImages, ids)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var pid int64
+		var id uuid.UUID
+		if err := rows.Scan(&pid, &id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if p := byID[pid]; p != nil {
+			p.Images = append(p.Images, files.URL(id, files.PurposeProductImage))
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {

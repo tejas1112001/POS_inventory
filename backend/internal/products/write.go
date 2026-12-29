@@ -64,27 +64,31 @@ func (v variantIn) id() int64 {
 
 // productIn is the POST/PUT /api/products body.
 type productIn struct {
-	Name             string      `json:"name"`
-	Status           string      `json:"status"`
-	Description      *string     `json:"description"`
-	CategoryID       money.Int   `json:"categoryId"`
-	SubCategoryID    money.Int   `json:"subCategoryId"`
-	BrandID          money.Int   `json:"brandId"`
-	UnitID           money.Int   `json:"unitId"`
-	SupplierID       money.Int   `json:"supplierId"`
-	ProductType      string      `json:"productType"`
-	TaxType          *string     `json:"taxType"`
-	Tax              money.Dec   `json:"tax"`
-	HSNCode          *string     `json:"hsnCode"`
-	DiscountType     *string     `json:"discountType"`
-	DiscountValue    money.Dec   `json:"discountValue"`
-	Warranties       *string     `json:"warranties"`
-	Manufacturer     *string     `json:"manufacturer"` // null on an update: kept; "" clears it
-	BarcodeSymbology *string     `json:"barcodeSymbology"`
-	SellingType      *string     `json:"sellingType"`
-	Image            *string     `json:"image"`
-	Slug             *string     `json:"slug"`
-	Variants         []variantIn `json:"variants"`
+	Name             string    `json:"name"`
+	Status           string    `json:"status"`
+	Description      *string   `json:"description"`
+	CategoryID       money.Int `json:"categoryId"`
+	SubCategoryID    money.Int `json:"subCategoryId"`
+	BrandID          money.Int `json:"brandId"`
+	UnitID           money.Int `json:"unitId"`
+	SupplierID       money.Int `json:"supplierId"`
+	ProductType      string    `json:"productType"`
+	TaxType          *string   `json:"taxType"`
+	Tax              money.Dec `json:"tax"`
+	HSNCode          *string   `json:"hsnCode"`
+	DiscountType     *string   `json:"discountType"`
+	DiscountValue    money.Dec `json:"discountValue"`
+	Warranties       *string   `json:"warranties"`
+	Manufacturer     *string   `json:"manufacturer"` // null on an update: kept; "" clears it
+	BarcodeSymbology *string   `json:"barcodeSymbology"`
+	SellingType      *string   `json:"sellingType"`
+	Image            *string   `json:"image"`
+	// Images is the whole list of pictures in order, main picture first (at
+	// most files.MaxProductImages): URLs of the product's pictures or of
+	// uploads. It wins over image; null: the pictures are left alone.
+	Images   *[]string   `json:"images"`
+	Slug     *string     `json:"slug"`
+	Variants []variantIn `json:"variants"`
 	// Single products: the add form also sends these at the top level.
 	SKU              *string    `json:"sku"`
 	ItemBarcode      *string    `json:"itemBarcode"`
